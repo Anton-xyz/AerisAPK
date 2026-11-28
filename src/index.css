@@ -1,0 +1,110 @@
+@import 'uplot/dist/uPlot.min.css';
+
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2') format('woff2');
+}
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ink-950: #050507;
+  --ink-900: #0b0b10;
+  --ink-800: #13131b;
+  --line: #22222e;
+  --text-hi: #ececf4;
+  --text-mid: #9a9ab0;
+  --text-lo: #76768e;
+  --violet-700: #2e2f8f;
+  --violet-500: #5b5fe6;
+  --violet-300: #a9abff;
+  --ok: #3ed6a8;
+  --warn: #f2b544;
+  --fault: #ff5c6a;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: var(--ink-950);
+    color: var(--text-hi);
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  @keyframes value-flash {
+    0% {
+      color: var(--violet-300);
+    }
+    100% {
+      color: inherit;
+    }
+  }
+
+  .animate-value-flash {
+    animation: value-flash 180ms ease-out 1;
+  }
+
+  .uplot {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    color: var(--text-mid);
+  }
+
+  .uplot .u-legend {
+    font-size: 11px;
+    color: var(--text-mid);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

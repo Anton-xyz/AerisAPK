@@ -1,0 +1,12 @@
+{
+  "rules": {
+    "live": {
+      "$device_id": {
+        ".read": "auth != null",
+        ".write": false
+      }
+    },
+    ".read": false,
+    ".write": false
+  }
+}

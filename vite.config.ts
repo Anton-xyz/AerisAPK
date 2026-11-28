@@ -1,0 +1,47 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { defineConfig, type Plugin } from 'vite';
+import react from '@vitejs/plugin-react';
+
+function serveAssetsSrcInDev(): Plugin {
+  return {
+    name: 'serve-assets-src-dev',
+    configureServer(server) {
+      server.middlewares.use('/__dev_src_models', (req, res, next) => {
+        const filename = path.basename((req.url ?? '').split('?')[0] ?? '');
+        if (!filename.endsWith('.glb')) {
+          next();
+          return;
+        }
+        const filePath = path.resolve(__dirname, 'assets-src', filename);
+        if (!fs.existsSync(filePath)) {
+          res.statusCode = 404;
+          res.end('Not found');
+          return;
+        }
+        res.setHeader('Content-Type', 'model/gltf-binary');
+        fs.createReadStream(filePath).pipe(res);
+      });
+    },
+  };
+}
+
+export default defineConfig({
+  plugins: [react(), serveAssetsSrcInDev()],
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, 'src'),
+    },
+  },
+  build: {
+    target: 'es2022',
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ['react', 'react-dom', 'react-router-dom'],
+          firebase: ['firebase/app', 'firebase/database', 'firebase/auth'],
+        },
+      },
+    },
+  },
+});
