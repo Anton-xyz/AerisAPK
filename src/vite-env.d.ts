@@ -1,6 +1,11 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
+  readonly VITE_DATA_SOURCE?: string;
+  readonly VITE_MQTT_URL?: string;
+  readonly VITE_MQTT_USERNAME?: string;
+  readonly VITE_MQTT_PASSWORD?: string;
+  readonly VITE_DEVICE_ID?: string;
   readonly VITE_FIREBASE_API_KEY?: string;
   readonly VITE_FIREBASE_AUTH_DOMAIN?: string;
   readonly VITE_FIREBASE_DATABASE_URL?: string;
@@ -8,7 +13,6 @@ interface ImportMetaEnv {
   readonly VITE_FIREBASE_STORAGE_BUCKET?: string;
   readonly VITE_FIREBASE_MESSAGING_SENDER_ID?: string;
   readonly VITE_FIREBASE_APP_ID?: string;
-  readonly VITE_DEFAULT_DEVICE_ID?: string;
   readonly VITE_DEV_ROUTES?: string;
 }
 

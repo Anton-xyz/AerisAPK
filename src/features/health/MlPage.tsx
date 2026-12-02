@@ -2,7 +2,14 @@ import { Info } from 'lucide-react';
 import { evaluateDeviceStatus, evaluateFreshness, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
 import { useThrottledValue } from '@/data/useThrottledValue';
-import { EmptyState, LiveChart, Metric, Panel, StatusPill } from '@/design';
+import {
+  EmptyState,
+  LiveChart,
+  Panel,
+  RingGauge,
+  StatusPill,
+  WidgetCard,
+} from '@/design';
 
 export function MlPage() {
   const nowMs = useNowMs();
@@ -29,12 +36,15 @@ export function MlPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-20 font-medium text-text-hi">Analitik ML</h1>
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-20 font-semibold text-on-surface">Analitik ML</h1>
+        <StatusPill status="offline" label="Opsional" />
+      </div>
 
-      <div className="flex items-start gap-2 rounded border border-line bg-ink-900 px-3 py-2.5 text-13 text-text-mid">
+      <div className="aeris-card flex items-start gap-2.5 px-4 py-3 text-12 text-on-surface">
         <Info
-          className="mt-0.5 h-4 w-4 shrink-0 text-violet-300"
-          strokeWidth={1.5}
+          className="mt-0.5 h-4 w-4 shrink-0 text-info"
+          strokeWidth={1.75}
           aria-hidden="true"
         />
         <span>
@@ -44,52 +54,47 @@ export function MlPage() {
 
       {!ml.data ? (
         <EmptyState
-          title="Belum ada output ML"
-          description="Hasil inferensi anomaly score dan label prediksi akan tampil saat tersedia."
+          title="Opsional — Belum ada output ML"
+          description="Hasil inferensi anomaly score, confidence, dan label prediksi akan tampil saat tersedia."
         />
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Panel>
-              <Metric
-                label="Anomaly Score"
-                value={ml.data.anomaly_score}
-                decimals={3}
-                freshness={mlFreshness.state}
-                ageLabel={mlFreshness.ageLabel}
-              />
-            </Panel>
-
-            <Panel title="Prediksi &amp; Kualitas Data">
-              <div className="flex flex-col gap-2 text-13">
-                <div className="flex items-center justify-between">
-                  <span className="text-text-mid">Label</span>
-                  <StatusPill
-                    status={ml.data.prediction_label === 'normal' ? 'ok' : 'warn'}
-                    label={ml.data.prediction_label ?? '—'}
-                  />
-                </div>
-                {ml.data.confidence !== null ? (
-                  <div className="flex items-center justify-between">
-                    <span className="text-text-mid">Confidence</span>
-                    <span className="font-mono text-text-hi tabular-nums">
-                      {(ml.data.confidence * 100).toFixed(1)}%
-                    </span>
+          {/* Hero: Anomaly Score */}
+          <WidgetCard
+            label="Anomaly Score (Hero)"
+            value={ml.data.anomaly_score}
+            decimals={3}
+            size="hero"
+            status={ml.invalid ? 'invalid' : mlFreshness.state}
+            ageLabel={mlFreshness.ageLabel}
+            subtitle={`${ml.data.model_name} v${ml.data.model_version}`}
+          >
+            {ml.data.confidence !== null ? (
+              <div className="flex items-center justify-between gap-4 pt-1">
+                <RingGauge
+                  value={ml.data.confidence * 100}
+                  centerText={`${(ml.data.confidence * 100).toFixed(0)}%`}
+                  sublabel={ml.data.prediction_label ?? '—'}
+                  label="Confidence"
+                  status={ml.data.prediction_label === 'normal' ? 'ok' : 'warn'}
+                  size={112}
+                />
+                <div className="flex flex-col gap-2 text-12 flex-1 min-w-0">
+                  <div className="flex items-center justify-between rounded-card bg-bg px-3 py-2">
+                    <span className="text-on-surface-muted">Label</span>
+                    <StatusPill
+                      status={ml.data.prediction_label === 'normal' ? 'ok' : 'warn'}
+                      label={ml.data.prediction_label ?? '—'}
+                    />
                   </div>
-                ) : null}
-                <div className="flex items-center justify-between">
-                  <span className="text-text-mid">Model</span>
-                  <span className="font-mono text-11 text-text-hi">
-                    {ml.data.model_name} v{ml.data.model_version}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-text-mid">Data quality</span>
-                  <span className="font-mono text-11 text-text-hi">{ml.data.data_quality}</span>
+                  <div className="flex items-center justify-between rounded-card bg-bg px-3 py-2">
+                    <span className="text-on-surface-muted">Data quality</span>
+                    <span className="text-12 font-semibold text-on-surface">{ml.data.data_quality}</span>
+                  </div>
                 </div>
               </div>
-            </Panel>
-          </div>
+            ) : null}
+          </WidgetCard>
 
           <Panel title="Anomaly Score vs Waktu">
             <LiveChart

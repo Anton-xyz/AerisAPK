@@ -71,28 +71,28 @@ export function Metric({
   return (
     <div className={`flex flex-col gap-1.5 min-w-0 ${className}`}>
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <span className="text-11 uppercase tracking-[0.08em] text-text-mid font-medium">
+        <span className="text-12 text-on-surface font-normal">
           {label}
         </span>
         <div className="flex items-center gap-2">
           {ageLabel && freshness === 'stale' ? (
-            <span className="font-mono text-11 text-warn tabular-nums">{ageLabel}</span>
+            <span className="text-11 text-warning tabular-nums">{ageLabel}</span>
           ) : null}
           <StatusPill status={statusMeta.kind} label={statusMeta.label} />
         </div>
       </div>
 
-      <div className="flex items-baseline gap-1.5 min-w-0">
+      <div className="flex items-baseline gap-1 min-w-0">
         <span
           key={flashKey}
-          className={`font-mono font-medium tabular-nums tracking-tight ${SIZE_CLASSES[size]} ${
-            isDimmed ? 'text-text-mid' : 'text-text-hi'
+          className={`font-semibold tabular-nums tracking-tight ${SIZE_CLASSES[size]} ${
+            isDimmed ? 'text-on-surface-muted' : 'text-on-surface'
           } ${flashKey > 0 ? 'animate-value-flash' : ''}`}
         >
           {formatted}
         </span>
         {unit && formatted !== '—' ? (
-          <span className="font-mono text-13 text-text-mid shrink-0">{unit}</span>
+          <span className="text-12 text-on-surface-muted shrink-0">{unit}</span>
         ) : null}
       </div>
     </div>

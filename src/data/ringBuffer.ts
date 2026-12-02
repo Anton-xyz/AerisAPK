@@ -28,9 +28,13 @@ export function appendToRingBuffer(
     return buf;
   }
 
-  // Abaikan sampel dengan seq duplikat atau mundur
-  if (seq !== undefined) {
-    if (buf.lastSeq !== null && seq <= buf.lastSeq) {
+  // Abaikan sampel duplikat; tetap terima jika perangkat restart (tsMs lebih baru walau seq reset)
+  if (seq !== undefined && buf.lastSeq !== null) {
+    const isNewerTime = buf.lastTsMs !== null && tsMs > buf.lastTsMs;
+    if (seq === buf.lastSeq && !isNewerTime) {
+      return buf;
+    }
+    if (seq < buf.lastSeq && !isNewerTime) {
       return buf;
     }
   } else if (buf.lastTsMs !== null && tsMs <= buf.lastTsMs) {

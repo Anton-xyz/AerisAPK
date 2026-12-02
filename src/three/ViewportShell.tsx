@@ -77,7 +77,7 @@ export function ViewportShell({
       onPointerDown={onUserInteract}
       onWheel={onUserInteract}
       onDoubleClick={onResetCamera}
-      className={`relative w-full overflow-hidden rounded border border-line bg-ink-950 select-none ${heightClassName}`}
+      className={`relative w-full overflow-hidden rounded-card bg-surface-media select-none ${heightClassName}`}
     >
       {demoMode ? (
         <div className="absolute inset-x-0 top-0 z-20">

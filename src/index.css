@@ -1,43 +1,27 @@
 @import 'uplot/dist/uPlot.min.css';
 
 @font-face {
-  font-family: 'IBM Plex Sans';
+  font-family: 'Poppins';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url('@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2') format('woff2');
+  src: url('@fontsource/poppins/files/poppins-latin-400-normal.woff2') format('woff2');
 }
 
 @font-face {
-  font-family: 'IBM Plex Sans';
+  font-family: 'Poppins';
   font-style: normal;
   font-weight: 500;
   font-display: swap;
-  src: url('@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2') format('woff2');
+  src: url('@fontsource/poppins/files/poppins-latin-500-normal.woff2') format('woff2');
 }
 
 @font-face {
-  font-family: 'IBM Plex Sans';
+  font-family: 'Poppins';
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url('@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'JetBrains Mono';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'JetBrains Mono';
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2') format('woff2');
+  src: url('@fontsource/poppins/files/poppins-latin-600-normal.woff2') format('woff2');
 }
 
 @tailwind base;
@@ -45,50 +29,114 @@
 @tailwind utilities;
 
 :root {
+  /* Surface */
+  --color-background: #161616;
+  --color-surface: #1a1a1a;
+  --color-surface-media: #050507;
+  --color-surface-nav: #0b0b0f;
+  --color-outline-nav: #242434;
+
+  /* Text & icon */
+  --color-on-surface: #ffffff;
+  --color-on-surface-muted: #6d6d7e;
+  --color-nav-active-label: #d0d0d7;
+  --color-nav-active-icon: #7a7bb8;
+  --color-nav-active-dot: #a4a6f8;
+  --color-link: #b0bbff;
+
+  /* Semantic & brand */
+  --color-info: #00adff;
+  --color-success: #1eff00;
+  --color-warning: #ffb300;
+  --color-error: #ff5252;
+  --color-brand-purple: #9b04d7;
+  --color-brand-blue: #040fd7;
+
+  /* Shape & space */
+  --radius-card: 8px;
+  --radius-pill: 9999px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-10: 40px;
+
+  /* Type */
+  --font-family: 'Poppins', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  /* Compatibility aliases */
   --ink-950: #050507;
-  --ink-900: #0b0b10;
-  --ink-800: #13131b;
-  --line: #22222e;
-  --text-hi: #ececf4;
-  --text-mid: #9a9ab0;
-  --text-lo: #76768e;
-  --violet-700: #2e2f8f;
-  --violet-500: #5b5fe6;
-  --violet-300: #a9abff;
-  --ok: #3ed6a8;
-  --warn: #f2b544;
-  --fault: #ff5c6a;
+  --ink-900: #1a1a1a;
+  --ink-800: #242434;
+  --line: #242434;
+  --border-lo: #242434;
+  --border-hi: #242434;
+  --text-hi: #ffffff;
+  --text-mid: #6d6d7e;
+  --text-lo: #6d6d7e;
+  --violet-700: #615ea3;
+  --violet-500: #7a7bb8;
+  --violet-300: #a4a6f8;
+  --ok: #1eff00;
+  --warn: #ffb300;
+  --fault: #ff5252;
 }
 
 @layer base {
   html,
   body,
-  #root {
+  #root,
+  code,
+  pre,
+  kbd,
+  samp {
     min-height: 100%;
-    background-color: var(--ink-950);
-    color: var(--text-hi);
-    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+    background-color: var(--color-background);
+    color: var(--color-on-surface);
+    font-family: var(--font-family);
   }
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
 
+  .aeris-card {
+    border: none;
+    border-radius: var(--radius-card);
+    background-color: var(--color-surface);
+    box-shadow: none;
+  }
+
+  @keyframes aeris-skeleton {
+    0%,
+    100% {
+      background-color: #1a1a1a;
+    }
+    50% {
+      background-color: #242424;
+    }
+  }
+
+  .animate-aeris-skeleton {
+    animation: aeris-skeleton 1.2s cubic-bezier(0.2, 0, 0, 1) infinite;
+  }
+
   @keyframes value-flash {
     0% {
-      color: var(--violet-300);
+      opacity: 0.45;
     }
     100% {
-      color: inherit;
+      opacity: 1;
     }
   }
 
   .animate-value-flash {
-    animation: value-flash 180ms ease-out 1;
+    animation: value-flash 150ms cubic-bezier(0.2, 0, 0, 1) 1;
   }
 
   .uplot {
-    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-family: var(--font-family);
     color: var(--text-mid);
   }
 

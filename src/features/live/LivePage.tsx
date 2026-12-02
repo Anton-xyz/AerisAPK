@@ -1,10 +1,63 @@
 import { useMemo, useState } from 'react';
-import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
+import { evaluateDeviceStatus, evaluateFreshness, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
-import type { Phase } from '@/data/schema';
+import type { CellData, Phase } from '@/data/schema';
+import { publishMqttCommand, type MqttCommand } from '@/data/sources/mqtt';
 import { useThrottledValue } from '@/data/useThrottledValue';
-import { EmptyState, ErrorState, LiveChart, Panel, Skeleton, StatusPill } from '@/design';
+import {
+  Button,
+  CrownTempChart,
+  ErrorState,
+  OverlappingAreaChart,
+  Panel,
+  Skeleton,
+  StatusPill,
+  TrendArea,
+  WidgetCard,
+} from '@/design';
 import { COLORS } from '@/design/tokens';
+
+function formatCellSubtitle(cell: CellData | null): string | undefined {
+  if (!cell) return undefined;
+  const parts: string[] = [cell.phase];
+  if (cell.heater_on !== undefined) parts.push(`Heater: ${cell.heater_on ? 'ON' : 'OFF'}`);
+  if (cell.servo_open !== undefined) parts.push(`Servo: ${cell.servo_open ? 'Buka' : 'Tutup'}`);
+  if (cell.remaining_sec !== undefined) parts.push(`${String(cell.remaining_sec)}s`);
+  return parts.join(' · ');
+}
+
+const CYCLE_COOLDOWN_MS = 100_000;
+const COOLDOWN_STORAGE_KEY = 'aeris_cycle_cmd_cooldown_until';
+let memoryCooldownUntilMs = 0;
+
+function readCooldownUntilMs(): number {
+  try {
+    const raw = window.localStorage.getItem(COOLDOWN_STORAGE_KEY);
+    const parsed = raw ? Number(raw) : 0;
+    if (Number.isFinite(parsed) && parsed > memoryCooldownUntilMs) {
+      memoryCooldownUntilMs = parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return memoryCooldownUntilMs;
+}
+
+function writeCooldownUntilMs(untilMs: number): void {
+  memoryCooldownUntilMs = untilMs;
+  try {
+    window.localStorage.setItem(COOLDOWN_STORAGE_KEY, String(untilMs));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const COMMAND_BUTTONS: ReadonlyArray<{ cmd: MqttCommand; label: string }> = [
+  { cmd: 'start', label: 'Start' },
+  { cmd: 'next', label: 'Next' },
+  { cmd: 'stop', label: 'Stop' },
+  { cmd: 'reset', label: 'Reset' },
+];
 
 type RangeMinutes = 1 | 5 | 15;
 
@@ -26,20 +79,70 @@ function sliceByWindow(
   };
 }
 
-function slicePhasesByCount(phases: Phase[], count: number): Phase[] {
-  if (count <= 0) return [];
-  return phases.slice(Math.max(0, phases.length - count));
+const CYCLE_ORDER: ReadonlyArray<Phase> = [
+  'idle',
+  'capture',
+  'isolation',
+  'regeneration',
+  'harvest',
+];
+
+function formatPhaseName(phase: Phase | undefined): string {
+  if (!phase || phase === 'unknown') return '—';
+  if (phase === 'regeneration') return 'Regen';
+  if (phase === 'fault') return 'Fault';
+  return phase.charAt(0).toUpperCase() + phase.slice(1);
+}
+
+function getCycleQueue(
+  current: Phase | undefined,
+  history: ReadonlyArray<{ phase: Phase; ts: string }>,
+  offline: boolean,
+): { prev: string; current: string; next: string } {
+  if (offline || !current || current === 'unknown') {
+    return { prev: '—', current: '—', next: '—' };
+  }
+  const idx = CYCLE_ORDER.indexOf(current);
+  const prevFromHistory = history[1]?.phase;
+  const prevPhase =
+    prevFromHistory ?? (idx > 0 ? CYCLE_ORDER[idx - 1] : undefined);
+  const nextPhase =
+    idx >= 0
+      ? current === 'harvest'
+        ? 'capture'
+        : CYCLE_ORDER[(idx + 1) % CYCLE_ORDER.length]
+      : undefined;
+
+  return {
+    prev: formatPhaseName(prevPhase),
+    current: formatPhaseName(current),
+    next: formatPhaseName(nextPhase),
+  };
 }
 
 export function LivePage() {
   const [rangeMin, setRangeMin] = useState<RangeMinutes>(5);
+  const [sendingCmd, setSendingCmd] = useState<MqttCommand | null>(null);
+  const [cooldownUntilMs, setCooldownUntilMs] = useState<number>(() => readCooldownUntilMs());
+  const [cmdFeedback, setCmdFeedback] = useState<string | null>(null);
+  const [cmdError, setCmdError] = useState<string | null>(null);
+
+  const dataSource = useLiveStore((s) => s.dataSource);
+  const mqttClientConnected = useLiveStore((s) => s.mqttClientConnected);
   const rawSeries = useLiveStore((s) => s.series);
   const series = useThrottledValue(rawSeries, 250); // ~4 Hz throttle
-  const pressureStatus = useLiveStore((s) => s.pressure.data?.sensor_status);
+  const envSlot = useLiveStore((s) => s.environment);
+  const c1Slot = useLiveStore((s) => s.cell_01);
+  const c2Slot = useLiveStore((s) => s.cell_02);
+  const systemSlot = useLiveStore((s) => s.system);
+  const c1PhaseHistory = useLiveStore((s) => s.phaseHistory.cell_01);
+  const pSlot = useLiveStore((s) => s.pressure);
+  const pressureStatus = pSlot.data?.sensor_status;
   const listenerError = useLiveStore((s) => s.listenerError);
+  const retryConnection = useLiveStore((s) => s.retryConnection);
   const deviceOnline = useLiveStore((s) => s.deviceOnline);
   const lastUpdate = useLiveStore((s) => s.lastUpdate);
-  const envTs = useLiveStore((s) => s.environment.data?.ts ?? null);
+  const envTs = envSlot.data?.ts ?? null;
   const nowMs = useNowMs();
 
   const devStatus = evaluateDeviceStatus({
@@ -49,8 +152,71 @@ export function LivePage() {
     nowMs,
   });
 
+  const co2Freshness = evaluateFreshness({
+    tsIso: envSlot.data?.ts ?? null,
+    nowMs,
+    deviceOnline: devStatus.online,
+    sensorStatus: envSlot.data ? (envSlot.data.co2_valid ? 'valid' : 'invalid') : undefined,
+    invalidPayload: envSlot.invalid,
+  });
+  const dhtFreshness = evaluateFreshness({
+    tsIso: envSlot.data?.ts ?? null,
+    nowMs,
+    deviceOnline: devStatus.online,
+    sensorStatus: envSlot.data ? (envSlot.data.dht_valid ? 'valid' : 'invalid') : undefined,
+    invalidPayload: envSlot.invalid,
+  });
+  const c1Freshness = evaluateFreshness({
+    tsIso: c1Slot.data?.ts ?? null,
+    nowMs,
+    deviceOnline: devStatus.online,
+    sensorStatus: c1Slot.data?.sensor_status,
+    invalidPayload: c1Slot.invalid,
+  });
+  const c2Freshness = evaluateFreshness({
+    tsIso: c2Slot.data?.ts ?? null,
+    nowMs,
+    deviceOnline: devStatus.online,
+    sensorStatus: c2Slot.data?.sensor_status,
+    invalidPayload: c2Slot.invalid,
+  });
+  const pFreshness = evaluateFreshness({
+    tsIso: pSlot.data?.ts ?? null,
+    nowMs,
+    deviceOnline: devStatus.online,
+    sensorStatus: pSlot.data?.sensor_status,
+    invalidPayload: pSlot.invalid,
+  });
+
   const windowSec = rangeMin * 60;
 
+  const envTempSlice = useMemo(() => {
+    const sliced = sliceByWindow(series.envTemp.timestamps, series.envTemp.values, windowSec);
+    if (envSlot.data?.dht_valid && envSlot.data.temperature_c !== null) {
+      const liveTemp = envSlot.data.temperature_c;
+      const tsMs = Date.parse(envSlot.data.ts);
+      const liveTsSec = Number.isNaN(tsMs)
+        ? Math.floor(Date.now() / 1000)
+        : Math.floor(tsMs / 1000);
+
+      const validLen = sliced.values.filter(
+        (v): v is number => typeof v === 'number' && Number.isFinite(v),
+      ).length;
+
+      if (validLen === 0) {
+        return { timestamps: [liveTsSec], values: [liveTemp] };
+      }
+
+      const lastVal = sliced.values[sliced.values.length - 1];
+      if (lastVal !== liveTemp) {
+        return {
+          timestamps: [...sliced.timestamps, liveTsSec],
+          values: [...sliced.values, liveTemp],
+        };
+      }
+    }
+    return sliced;
+  }, [series.envTemp, windowSec, envSlot.data]);
   const co2Slice = useMemo(
     () => sliceByWindow(series.co2.timestamps, series.co2.values, windowSec),
     [series.co2, windowSec],
@@ -67,10 +233,6 @@ export function LivePage() {
     () => sliceByWindow(series.cell02Temp.timestamps, series.cell02Temp.values, windowSec),
     [series.cell02Temp, windowSec],
   );
-  const c1PhasesSlice = useMemo(
-    () => slicePhasesByCount(series.cell01Phases, c1Slice.timestamps.length),
-    [series.cell01Phases, c1Slice.timestamps.length],
-  );
   const pSlice = useMemo(
     () => sliceByWindow(series.pressure.timestamps, series.pressure.values, windowSec),
     [series.pressure, windowSec],
@@ -82,7 +244,7 @@ export function LivePage() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h1 className="text-20 font-medium text-text-hi">Grafik Live</h1>
+          <h1 className="text-20 font-semibold text-on-surface">Grafik Live</h1>
           <StatusPill
             status={
               devStatus.freshness === 'fresh'
@@ -91,11 +253,17 @@ export function LivePage() {
                   ? 'warn'
                   : 'offline'
             }
-            label={devStatus.freshness}
+            label={
+              devStatus.freshness === 'fresh'
+                ? 'Online'
+                : devStatus.freshness === 'stale'
+                  ? 'Stale'
+                  : 'Offline'
+            }
           />
         </div>
 
-        <div className="flex items-center gap-1.5" role="group" aria-label="Rentang waktu grafik">
+        <div className="flex items-center gap-2" role="group" aria-label="Rentang waktu grafik">
           {([1, 5, 15] as const).map((m) => (
             <button
               key={m}
@@ -103,10 +271,10 @@ export function LivePage() {
               onClick={() => {
                 setRangeMin(m);
               }}
-              className={`min-h-[44px] rounded-sm border px-3 font-mono text-13 transition-colors duration-150 ${
+              className={`min-h-[48px] rounded-full px-4 text-12 tabular-nums transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2 ${
                 rangeMin === m
-                  ? 'border-violet-500 bg-ink-800 text-text-hi'
-                  : 'border-line bg-ink-900 text-text-mid hover:text-text-hi'
+                  ? 'bg-nav-active-dot text-surface-nav font-semibold'
+                  : 'bg-surface text-on-surface-muted font-medium hover:text-on-surface hover:bg-white/[0.08]'
               }`}
             >
               {String(m)} mnt
@@ -115,7 +283,14 @@ export function LivePage() {
         </div>
       </div>
 
-      {listenerError ? <ErrorState message={listenerError} /> : null}
+      {listenerError ? (
+        <ErrorState
+          message={listenerError}
+          onRetry={() => {
+            retryConnection();
+          }}
+        />
+      ) : null}
 
       {isLoading ? (
         <div className="flex flex-col gap-4">
@@ -124,53 +299,329 @@ export function LivePage() {
         </div>
       ) : (
         <>
-          <Panel title="CO₂ Udara vs Waktu">
-            <LiveChart
-              timestamps={co2Slice.timestamps}
-              series={[{ label: 'CO₂', unit: 'ppm', values: co2Slice.values }]}
-              height={210}
-            />
-          </Panel>
-
+          {/* Hero: Grafik suhu DHT22 di crown */}
           <Panel
-            title="Suhu Cell_01 & Cell_02 (Pita Fase Cell_01)"
+            title="Suhu Udara Crown (DHT22)"
             rightSlot={
-              <span className="font-mono text-11 text-text-lo">Ketuk-tahan untuk nilai</span>
+              <span className="text-11 text-on-surface-muted">Geser untuk detail</span>
             }
           >
-            <LiveChart
-              timestamps={c1Slice.timestamps}
-              phases={c1PhasesSlice}
-              series={[
-                { label: 'Cell_01', unit: '°C', values: c1Slice.values, color: COLORS.violet300 },
-                { label: 'Cell_02', unit: '°C', values: c2Slice.values, color: COLORS.ok },
-              ]}
+            <CrownTempChart
+              timestamps={envTempSlice.timestamps}
+              values={envTempSlice.values}
               height={220}
             />
           </Panel>
 
-          <Panel title="Kelembaban Udara (%RH)">
-            <LiveChart
-              timestamps={rhSlice.timestamps}
-              series={[{ label: 'RH', unit: '%', values: rhSlice.values, color: COLORS.ok }]}
-              height={190}
-            />
-          </Panel>
-
-          {pressureStatus === 'not_installed' ? (
-            <EmptyState
-              title="Grafik Tekanan"
-              description="Sensor tekanan belum dipasang pada prototipe T2."
-            />
-          ) : (
-            <Panel title="Tekanan (kPa)">
-              <LiveChart
-                timestamps={pSlice.timestamps}
-                series={[{ label: 'Tekanan', unit: 'kPa', values: pSlice.values }]}
-                height={190}
+          {/* Kartu per metrik */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <WidgetCard
+              label="CO₂ Udara"
+              value={envSlot.data?.co2_valid ? envSlot.data.co2_ppm : null}
+              unit="ppm"
+              decimals={0}
+              size="default"
+              status={envSlot.invalid ? 'invalid' : co2Freshness.state}
+              ageLabel={co2Freshness.ageLabel}
+              subtitle={
+                envSlot.data?.cycle_count !== undefined
+                  ? `Siklus #${String(envSlot.data.cycle_count)}`
+                  : undefined
+              }
+            >
+              <TrendArea
+                timestamps={co2Slice.timestamps}
+                values={co2Slice.values}
+                label="CO₂"
+                unit="ppm"
+                height={125}
+                compact
               />
+            </WidgetCard>
+
+            <WidgetCard
+              label="Kelembaban Udara"
+              value={envSlot.data?.dht_valid ? envSlot.data.humidity_rh : null}
+              unit="%RH"
+              decimals={1}
+              size="default"
+              status={envSlot.invalid ? 'invalid' : dhtFreshness.state}
+              ageLabel={dhtFreshness.ageLabel}
+            >
+              <TrendArea
+                timestamps={rhSlice.timestamps}
+                values={rhSlice.values}
+                label="RH"
+                unit="%RH"
+                strokeColor={COLORS.ok}
+                height={125}
+                compact
+              />
+            </WidgetCard>
+
+            {/* Diagram gabungan Suhu Cell_01 & Cell_02 dalam 1 kesatuan */}
+            <Panel
+              title="Suhu Cell_01 & Cell_02"
+              className="md:col-span-2"
+              rightSlot={
+                <span className="text-11 text-on-surface-muted">Geser untuk detail</span>
+              }
+            >
+              <div className="flex flex-col gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="flex items-center justify-between gap-2 rounded-card bg-bg px-3.5 py-2.5">
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-11 text-on-surface-muted">Cell_01</span>
+                      <span className="text-20 font-semibold tabular-nums text-on-surface">
+                        {c1Slot.data?.sensor_status === 'valid' &&
+                        c1Slot.data.temperature_c !== null
+                          ? `${c1Slot.data.temperature_c.toFixed(1)} °C`
+                          : '—'}
+                      </span>
+                      {formatCellSubtitle(c1Slot.data) ? (
+                        <span className="text-11 text-on-surface-muted truncate">
+                          {formatCellSubtitle(c1Slot.data)}
+                        </span>
+                      ) : null}
+                    </div>
+                    <StatusPill
+                      status={
+                        c1Slot.invalid
+                          ? 'fault'
+                          : c1Freshness.state === 'fresh'
+                            ? 'ok'
+                            : c1Freshness.state === 'stale'
+                              ? 'warn'
+                              : 'offline'
+                      }
+                      label={c1Freshness.ageLabel ?? (c1Slot.invalid ? 'Invalid' : undefined)}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 rounded-card bg-bg px-3.5 py-2.5">
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-11 text-on-surface-muted">Cell_02</span>
+                      <span className="text-20 font-semibold tabular-nums text-on-surface">
+                        {c2Slot.data?.sensor_status === 'valid' &&
+                        c2Slot.data.temperature_c !== null
+                          ? `${c2Slot.data.temperature_c.toFixed(1)} °C`
+                          : '—'}
+                      </span>
+                      {formatCellSubtitle(c2Slot.data) ? (
+                        <span className="text-11 text-on-surface-muted truncate">
+                          {formatCellSubtitle(c2Slot.data)}
+                        </span>
+                      ) : null}
+                    </div>
+                    <StatusPill
+                      status={
+                        c2Slot.invalid
+                          ? 'fault'
+                          : c2Freshness.state === 'fresh'
+                            ? 'ok'
+                            : c2Freshness.state === 'stale'
+                              ? 'warn'
+                              : 'offline'
+                      }
+                      label={c2Freshness.ageLabel ?? (c2Slot.invalid ? 'Invalid' : undefined)}
+                    />
+                  </div>
+                </div>
+
+                <OverlappingAreaChart
+                  primary={{
+                    label: 'Cell_01',
+                    unit: '°C',
+                    color: COLORS.info,
+                    timestamps: c1Slice.timestamps,
+                    values: c1Slice.values,
+                    currentValue:
+                      c1Slot.data?.sensor_status === 'valid' ? c1Slot.data.temperature_c : null,
+                  }}
+                  secondary={{
+                    label: 'Cell_02',
+                    unit: '°C',
+                    color: COLORS.success,
+                    timestamps: c2Slice.timestamps,
+                    values: c2Slice.values,
+                    currentValue:
+                      c2Slot.data?.sensor_status === 'valid' ? c2Slot.data.temperature_c : null,
+                  }}
+                  height={190}
+                  emptyText="Menunggu data suhu Cell_01 & Cell_02 realtime..."
+                />
+              </div>
             </Panel>
-          )}
+          </div>
+
+          <WidgetCard
+            label="Tekanan"
+            value={pressureStatus === 'valid' ? pSlot.data?.pressure_kpa : null}
+            unit="kPa"
+            decimals={2}
+            size="default"
+            status={pSlot.invalid ? 'invalid' : pFreshness.state}
+            ageLabel={pFreshness.ageLabel}
+            subtitle={
+              pressureStatus === 'not_installed'
+                ? 'Sensor belum dipasang pada prototipe T2'
+                : pSlot.data
+                  ? [
+                      pSlot.data.pressure_mbar !== undefined && pSlot.data.pressure_mbar !== null
+                        ? `${String(pSlot.data.pressure_mbar)} mbar`
+                        : null,
+                      pSlot.data.pump_on !== undefined
+                        ? `Pompa: ${pSlot.data.pump_on ? 'ON' : 'OFF'}`
+                        : null,
+                      pSlot.data.valve_open !== undefined
+                        ? `Katup: ${pSlot.data.valve_open ? 'Buka' : 'Tutup'}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || undefined
+                  : undefined
+            }
+          >
+            {pressureStatus === 'not_installed' ? null : (
+              <TrendArea
+                timestamps={pSlice.timestamps}
+                values={pSlice.values}
+                label="Tekanan"
+                unit="kPa"
+                height={125}
+                compact
+              />
+            )}
+          </WidgetCard>
+
+          {/* Kontrol Siklus */}
+          {(() => {
+            const cooldownSec =
+              cooldownUntilMs > nowMs ? Math.ceil((cooldownUntilMs - nowMs) / 1000) : 0;
+            const activePhase = systemSlot.data?.phase_summary ?? c1Slot.data?.phase;
+            const queue = getCycleQueue(
+              activePhase,
+              c1PhaseHistory,
+              devStatus.freshness === 'offline',
+            );
+            const cycleNum = envSlot.data?.cycle_count;
+
+            return (
+              <Panel
+                title="Kontrol Siklus"
+                rightSlot={
+                  <StatusPill
+                    status={
+                      cooldownSec > 0
+                        ? 'warn'
+                        : dataSource === 'mqtt' && mqttClientConnected
+                          ? 'ok'
+                          : 'offline'
+                    }
+                    label={
+                      cooldownSec > 0
+                        ? `Cooldown ${String(cooldownSec)} dtk`
+                        : dataSource === 'mqtt'
+                          ? mqttClientConnected
+                            ? 'Siap'
+                            : 'Terputus'
+                          : 'Mode pasif'
+                    }
+                  />
+                }
+              >
+                <div className="flex flex-col gap-3">
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-card bg-bg p-3 flex flex-col items-center gap-1 min-w-0">
+                      <span className="text-11 text-on-surface-muted">Sebelumnya</span>
+                      <span className="text-15 font-medium text-on-surface-muted truncate">
+                        {queue.prev}
+                      </span>
+                    </div>
+
+                    <div className="rounded-card bg-bg p-3 flex flex-col items-center gap-1 min-w-0">
+                      <div className="flex items-center gap-1">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full bg-nav-active-dot shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span className="text-11 text-nav-active-dot font-medium">
+                          {cycleNum !== undefined ? `Terkini · #${String(cycleNum)}` : 'Terkini'}
+                        </span>
+                      </div>
+                      <span className="text-15 font-semibold text-on-surface truncate">
+                        {queue.current}
+                      </span>
+                    </div>
+
+                    <div className="rounded-card bg-bg p-3 flex flex-col items-center gap-1 min-w-0">
+                      <span className="text-11 text-on-surface-muted">Selanjutnya</span>
+                      <span className="text-15 font-medium text-on-surface truncate">
+                        {queue.next}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {COMMAND_BUTTONS.map(({ cmd, label }) => (
+                      <Button
+                        key={cmd}
+                        variant={cmd === 'start' ? 'primary' : 'secondary'}
+                        className="min-h-[48px]"
+                        disabled={
+                          dataSource !== 'mqtt' ||
+                          !mqttClientConnected ||
+                          sendingCmd !== null ||
+                          cooldownSec > 0
+                        }
+                        onClick={() => {
+                          if (sendingCmd !== null || Date.now() < readCooldownUntilMs()) {
+                            return;
+                          }
+                          setSendingCmd(cmd);
+                          setCmdFeedback(null);
+                          setCmdError(null);
+                          void publishMqttCommand(cmd)
+                            .then(() => {
+                              const nextUntil = Date.now() + CYCLE_COOLDOWN_MS;
+                              writeCooldownUntilMs(nextUntil);
+                              setCooldownUntilMs(nextUntil);
+                              setCmdFeedback(
+                                `Perintah "${cmd}" terkirim. Cooldown 100 detik aktif.`,
+                              );
+                            })
+                            .catch((err: unknown) => {
+                              setCmdError(
+                                err instanceof Error ? err.message : 'Gagal mengirim perintah.',
+                              );
+                            })
+                            .finally(() => {
+                              setSendingCmd(null);
+                            });
+                        }}
+                      >
+                        {sendingCmd === cmd
+                          ? 'Mengirim...'
+                          : cooldownSec > 0
+                            ? `${label} (${String(cooldownSec)}s)`
+                            : label}
+                      </Button>
+                    ))}
+                  </div>
+                  {cmdFeedback ? (
+                    <p className="text-11 text-success tabular-nums" role="status">
+                      {cmdFeedback}
+                    </p>
+                  ) : null}
+                  {cmdError ? (
+                    <p className="text-11 text-error" role="alert">
+                      {cmdError}
+                    </p>
+                  ) : null}
+                </div>
+              </Panel>
+            );
+          })()}
         </>
       )}
     </div>

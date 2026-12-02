@@ -2,7 +2,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { cert, initializeApp, type ServiceAccount } from 'firebase-admin/app';
 import { getDatabase } from 'firebase-admin/database';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+
+const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 interface EnvMap {
   [key: string]: string;
@@ -70,8 +72,10 @@ async function backfillFirestore(
     });
 
     batch.set(colRef.doc(docId), {
+      device_id: deviceId,
       stream: 'environment',
       ts: minuteIso,
+      expireAt: Timestamp.fromMillis(Date.now() + RETENTION_MS),
       samples,
     });
     ops += 1;
@@ -100,7 +104,7 @@ async function main(): Promise<void> {
 
   const credPath = getVar('GOOGLE_APPLICATION_CREDENTIALS');
   const dbUrl = getVar('VITE_FIREBASE_DATABASE_URL').replace(/\/+$/, '');
-  const deviceId = getVar('VITE_DEFAULT_DEVICE_ID') || 'aeris_t2_001';
+  const deviceId = getVar('VITE_DEVICE_ID') || 'aeris_t2_001';
 
   if (!credPath || !dbUrl) {
     console.error(
@@ -225,8 +229,10 @@ async function main(): Promise<void> {
       });
       const docId = `env_${minuteKey.replace(/[:T]/g, '-')}`;
       await firestore.collection('devices').doc(deviceId).collection('telemetry').doc(docId).set({
+        device_id: deviceId,
         stream: 'environment',
         ts: nowIso,
+        expireAt: Timestamp.fromMillis(Date.now() + RETENTION_MS),
         samples: minuteSamples,
       });
     }

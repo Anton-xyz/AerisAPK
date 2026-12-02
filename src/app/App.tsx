@@ -10,6 +10,7 @@ import { useLiveStore } from '@/data/liveStore';
 import { usePreferencesStore } from '@/data/preferencesStore';
 import { Skeleton } from '@/design';
 import { COLORS } from '@/design/tokens';
+import { DeviceIdGate } from '@/features/auth/DeviceIdGate';
 import { LoginScreen } from '@/features/auth/LoginScreen';
 import { OverviewPage } from '@/features/overview/OverviewPage';
 
@@ -49,9 +50,14 @@ function AuthenticatedRoutes() {
 function RootGate() {
   const initialized = useAuthStore((s) => s.initialized);
   const user = useAuthStore((s) => s.user);
-  const demoMode = useLiveStore((s) => s.demoMode);
+  const dataSource = useLiveStore((s) => s.dataSource);
+  const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
 
-  if (!initialized && !demoMode) {
+  if (!deviceIdConfirmed) {
+    return <DeviceIdGate />;
+  }
+
+  if (dataSource === 'firebase' && !initialized) {
     return (
       <main className="min-h-screen w-full bg-ink-950 flex items-center justify-center p-4">
         <div className="w-full max-w-sm rounded border border-line bg-ink-900 p-4 flex flex-col gap-3">
@@ -63,7 +69,7 @@ function RootGate() {
     );
   }
 
-  if (!user && !demoMode) {
+  if (dataSource === 'firebase' && !user) {
     return <LoginScreen />;
   }
 
@@ -77,7 +83,7 @@ export function App() {
       return;
     }
     void StatusBar.setStyle({ style: Style.Dark });
-    void StatusBar.setBackgroundColor({ color: COLORS.ink950 });
+    void StatusBar.setBackgroundColor({ color: COLORS.background });
     void SplashScreen.hide();
   }, []);
 

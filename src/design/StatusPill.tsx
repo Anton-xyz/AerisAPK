@@ -24,28 +24,28 @@ interface StatusConfig {
 const STATUS_MAP: Record<StatusKind, StatusConfig> = {
   ok: {
     icon: CheckCircle2,
-    defaultLabel: 'Fresh',
-    classes: 'border-ok/35 bg-ok/10 text-ok',
+    defaultLabel: 'Online',
+    classes: 'bg-success/10 text-success',
   },
   warn: {
     icon: AlertTriangle,
     defaultLabel: 'Stale',
-    classes: 'border-warn/35 bg-warn/10 text-warn',
+    classes: 'bg-warning/10 text-warning',
   },
   fault: {
     icon: OctagonAlert,
     defaultLabel: 'Fault',
-    classes: 'border-fault/40 bg-fault/10 text-fault',
+    classes: 'bg-error/10 text-error',
   },
   offline: {
     icon: WifiOff,
     defaultLabel: 'Offline',
-    classes: 'border-line bg-ink-800 text-text-mid',
+    classes: 'bg-white/[0.04] text-on-surface-muted',
   },
   not_installed: {
     icon: MinusCircle,
     defaultLabel: 'Belum dipasang',
-    classes: 'border-line bg-ink-900 text-text-mid',
+    classes: 'bg-white/[0.04] text-on-surface-muted',
   },
 };
 
@@ -54,9 +54,9 @@ export function StatusPill({ status, label, className = '' }: StatusPillProps) {
   const Icon = cfg.icon;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-11 font-medium tracking-[0.02em] whitespace-nowrap ${cfg.classes} ${className}`}
+      className={`inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-11 font-medium whitespace-nowrap ${cfg.classes} ${className}`}
     >
-      <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+      <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
       <span>{label ?? cfg.defaultLabel}</span>
     </span>
   );

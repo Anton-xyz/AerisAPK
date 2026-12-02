@@ -14,16 +14,16 @@ export function Button({
   children,
   ...rest
 }: ButtonProps) {
-  const sizeClass = size === 'sm' ? 'px-3 py-1.5 text-13' : 'px-4 py-2 text-13';
+  const sizeClass = size === 'sm' ? 'min-h-[40px] px-4 py-2 text-12' : 'min-h-[48px] px-5 py-2.5 text-13';
   const variantClass =
     variant === 'primary'
-      ? 'bg-metallic-violet text-text-hi border border-violet-300/30 hover:brightness-110'
-      : 'bg-ink-900 text-text-hi border border-line hover:bg-ink-800';
+      ? 'bg-nav-active-dot text-surface-nav font-semibold hover:brightness-105 active:brightness-95'
+      : 'bg-surface text-on-surface font-medium hover:bg-white/[0.08] active:bg-white/[0.12]';
 
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center gap-2 rounded-sm font-medium transition-all duration-150 ease-out focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-violet-300 disabled:opacity-45 disabled:pointer-events-none ${sizeClass} ${variantClass} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-full transition-all duration-200 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2 disabled:opacity-[0.38] disabled:pointer-events-none ${sizeClass} ${variantClass} ${className}`}
       {...rest}
     >
       {children}

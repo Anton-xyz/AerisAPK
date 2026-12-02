@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
 import type { SensorStatus } from '@/data/schema';
-import { Button, Panel, StatusPill, type StatusKind } from '@/design';
+import { Button, Panel, StatusPill, WidgetCard, type StatusKind } from '@/design';
 
 function formatUptime(seconds: number | undefined): string {
   if (seconds === undefined || !Number.isFinite(seconds)) return '—';
@@ -38,8 +38,10 @@ function formatTs(tsIso: string | null): string {
 
 export function HealthPage() {
   const nowMs = useNowMs();
+  const dataSource = useLiveStore((s) => s.dataSource);
   const internetOnline = useLiveStore((s) => s.internetOnline);
   const firebaseConnected = useLiveStore((s) => s.firebaseConnected);
+  const mqttClientConnected = useLiveStore((s) => s.mqttClientConnected);
   const deviceOnline = useLiveStore((s) => s.deviceOnline);
   const demoMode = useLiveStore((s) => s.demoMode);
   const lastUpdate = useLiveStore((s) => s.lastUpdate);
@@ -107,25 +109,65 @@ export function HealthPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-20 font-medium text-text-hi">Kesehatan Sistem</h1>
+      <h1 className="text-20 font-semibold text-on-surface">Kesehatan Sistem</h1>
+
+      {/* Hero: Ringkasan status kesehatan */}
+      <WidgetCard
+        label="Status Kesehatan"
+        value={
+          devStatus.freshness === 'fresh'
+            ? diagnostics.data && diagnostics.data.errors.length > 0
+              ? `${String(diagnostics.data.errors.length)} Error`
+              : 'Sehat'
+            : devStatus.freshness === 'stale'
+              ? 'Stale'
+              : 'Offline'
+        }
+        size="hero"
+        status={
+          devStatus.freshness === 'offline'
+            ? 'offline'
+            : diagnostics.data && diagnostics.data.errors.length > 0
+              ? 'fault'
+              : devStatus.freshness
+        }
+        ageLabel={devStatus.ageLabel}
+        subtitle={`App: Net ${internetOnline ? 'OK' : 'Off'} · ${
+          dataSource === 'mqtt'
+            ? `MQTT ${mqttClientConnected ? 'OK' : 'Off'}`
+            : dataSource === 'firebase'
+              ? `FB ${firebaseConnected ? 'OK' : 'Off'}`
+              : 'Demo'
+        }`}
+      />
 
       {/* Diukur oleh aplikasi */}
       <Panel title="Diukur oleh Aplikasi">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="flex items-center justify-between rounded-sm border border-line bg-ink-950 p-3">
-            <span className="text-13 text-text-mid">Internet HP</span>
+          <div className="flex items-center justify-between rounded-card bg-bg p-3.5">
+            <span className="text-12 text-on-surface">Internet HP</span>
             <StatusPill
               status={internetOnline ? 'ok' : 'offline'}
               label={internetOnline ? 'Terhubung' : 'Putus'}
             />
           </div>
-          <div className="flex items-center justify-between rounded-sm border border-line bg-ink-950 p-3">
-            <span className="text-13 text-text-mid">Firebase RTDB</span>
-            <StatusPill
-              status={demoMode ? 'warn' : firebaseConnected ? 'ok' : 'offline'}
-              label={demoMode ? 'Mode Demo' : firebaseConnected ? 'Terhubung' : 'Putus'}
-            />
-          </div>
+          {dataSource === 'mqtt' ? (
+            <div className="flex items-center justify-between rounded-card bg-bg p-3.5">
+              <span className="text-12 text-on-surface">Broker MQTT (WSS)</span>
+              <StatusPill
+                status={mqttClientConnected ? 'ok' : 'offline'}
+                label={mqttClientConnected ? 'Terhubung' : 'Putus'}
+              />
+            </div>
+          ) : (
+            <div className="flex items-center justify-between rounded-card bg-bg p-3.5">
+              <span className="text-12 text-on-surface">Firebase RTDB</span>
+              <StatusPill
+                status={demoMode ? 'warn' : firebaseConnected ? 'ok' : 'offline'}
+                label={demoMode ? 'Mode Demo' : firebaseConnected ? 'Terhubung' : 'Putus'}
+              />
+            </div>
+          )}
         </div>
       </Panel>
 
@@ -194,15 +236,15 @@ export function HealthPage() {
 
       {/* Blower Commanded vs Measured */}
       <Panel title="Status Blower (Perintah vs Terukur)">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-13">
-          <div className="flex items-center justify-between rounded-sm border border-line bg-ink-950 p-3">
-            <span className="text-text-mid">Diperintah (Commanded)</span>
-            <span className="font-mono uppercase text-text-hi">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-12">
+          <div className="flex items-center justify-between rounded-card bg-bg p-3.5">
+            <span className="text-on-surface">Diperintah (Commanded)</span>
+            <span className="font-semibold uppercase text-on-surface">
               {system.data?.blower_commanded ?? '—'}
             </span>
           </div>
-          <div className="flex items-center justify-between rounded-sm border border-line bg-ink-950 p-3">
-            <span className="text-text-mid">Terukur (Measured)</span>
+          <div className="flex items-center justify-between rounded-card bg-bg p-3.5">
+            <span className="text-on-surface">Terukur (Measured)</span>
             <StatusPill
               status={
                 system.data?.blower_measured === 'on'
@@ -223,15 +265,15 @@ export function HealthPage() {
 
       {/* Per-sensor status */}
       <Panel title="Status Tiap Sensor">
-        <div className="divide-y divide-line">
+        <div className="divide-y divide-outline-nav">
           {sensorRows.map((row) => (
             <div
               key={row.name}
-              className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-13"
+              className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-12"
             >
               <div className="flex flex-col">
-                <span className="text-text-hi">{row.name}</span>
-                <span className="font-mono text-11 text-text-lo tabular-nums">
+                <span className="text-on-surface">{row.name}</span>
+                <span className="text-11 text-on-surface-muted tabular-nums">
                   Valid terakhir: {formatTs(row.lastValid)}
                 </span>
               </div>
@@ -248,17 +290,17 @@ export function HealthPage() {
       <Panel
         title="Log Error Perangkat"
         rightSlot={
-          <span className="font-mono text-11 text-text-lo tabular-nums">
+          <span className="text-11 text-on-surface-muted tabular-nums">
             {formatTs(diagnostics.data?.last_error_ts ?? null)}
           </span>
         }
       >
         {!diagnostics.data || diagnostics.data.errors.length === 0 ? (
-          <p className="text-13 text-text-mid">Tidak ada error tercatat.</p>
+          <p className="text-12 text-on-surface-muted">Tidak ada error tercatat.</p>
         ) : (
           <ul className="flex flex-col gap-1.5">
             {diagnostics.data.errors.map((err, i) => (
-              <li key={`${err}-${String(i)}`} className="font-mono text-11 text-fault break-all">
+              <li key={`${err}-${String(i)}`} className="text-11 text-error break-all">
                 {err}
               </li>
             ))}
@@ -269,20 +311,20 @@ export function HealthPage() {
       {/* Quick access to History & ML without adding a 5th bottom tab */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Link to="/history" className="block">
-          <Button variant="secondary" className="w-full min-h-[44px] justify-start">
-            <History className="h-4 w-4 text-violet-300" strokeWidth={1.5} aria-hidden="true" />
+          <Button variant="secondary" className="w-full min-h-[48px] justify-start">
+            <History className="h-4 w-4 text-info" strokeWidth={1.75} aria-hidden="true" />
             <span>Buka Riwayat &amp; Ekspor CSV</span>
           </Button>
         </Link>
         <Link to="/ml" className="block">
-          <Button variant="secondary" className="w-full min-h-[44px] justify-start">
-            <Cpu className="h-4 w-4 text-violet-300" strokeWidth={1.5} aria-hidden="true" />
+          <Button variant="secondary" className="w-full min-h-[48px] justify-start">
+            <Cpu className="h-4 w-4 text-info" strokeWidth={1.75} aria-hidden="true" />
             <span>Buka Analitik ML (Penasihat)</span>
           </Button>
         </Link>
       </div>
-      <div className="flex items-center gap-1.5 text-11 text-text-lo">
-        <Database className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+      <div className="flex items-center gap-1.5 text-11 text-on-surface-muted">
+        <Database className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
         <span>Histori Firestore dimuat hanya saat halaman Riwayat dibuka.</span>
       </div>
     </div>

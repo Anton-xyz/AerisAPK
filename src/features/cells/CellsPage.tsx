@@ -1,10 +1,43 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { evaluateDeviceStatus, evaluateFreshness, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
-import { EmptyState, Metric, Panel, PhaseIndicator, Skeleton, StatusPill } from '@/design';
+import type { Phase } from '@/data/schema';
+import {
+  EmptyState,
+  Panel,
+  PhaseIndicator,
+  RangeBar,
+  RingGauge,
+  Skeleton,
+  WidgetCard,
+  type RingGaugeStatus,
+} from '@/design';
 import { LazyCellViewer } from '@/three/LazyCellViewer';
 
 type CellKey = 'cell_01' | 'cell_02';
+
+const IsolatedCellViewer = memo(function IsolatedCellViewer({
+  cellKey,
+  heightClassName,
+}: {
+  cellKey: CellKey;
+  heightClassName: string;
+}) {
+  return <LazyCellViewer cellKey={cellKey} heightClassName={heightClassName} />;
+});
+
+const PHASE_PROGRESS: Record<
+  Phase,
+  { pct: number | null; text: string; status: RingGaugeStatus }
+> = {
+  idle: { pct: 20, text: 'Idle', status: 'normal' },
+  capture: { pct: 40, text: 'Capture', status: 'normal' },
+  isolation: { pct: 60, text: 'Isolation', status: 'normal' },
+  regeneration: { pct: 80, text: 'Regen', status: 'warn' },
+  harvest: { pct: 100, text: 'Harvest', status: 'ok' },
+  fault: { pct: 100, text: 'FAULT', status: 'fault' },
+  unknown: { pct: null, text: '—', status: 'offline' },
+};
 
 function formatShortTime(tsIso: string): string {
   const d = new Date(tsIso);
@@ -43,8 +76,8 @@ export function CellsPage() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-20 font-medium text-text-hi">Inspeksi Cell</h1>
-        <div className="flex gap-1.5" role="group" aria-label="Pilih modul cell">
+        <h1 className="text-20 font-semibold text-on-surface">Inspeksi Cell</h1>
+        <div className="flex gap-2" role="group" aria-label="Pilih modul cell">
           {(['cell_01', 'cell_02'] as const).map((k) => (
             <button
               key={k}
@@ -52,10 +85,10 @@ export function CellsPage() {
               onClick={() => {
                 setSelectedCell(k);
               }}
-              className={`min-h-[44px] rounded-sm border px-3.5 font-mono text-13 transition-colors duration-150 ${
+              className={`min-h-[48px] rounded-full px-4 text-12 transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2 ${
                 selectedCell === k
-                  ? 'border-violet-500 bg-ink-800 text-text-hi'
-                  : 'border-line bg-ink-900 text-text-mid hover:text-text-hi'
+                  ? 'bg-nav-active-dot text-surface-nav font-semibold'
+                  : 'bg-surface text-on-surface-muted font-medium hover:text-on-surface hover:bg-white/[0.08]'
               }`}
             >
               {k === 'cell_01' ? 'Cell_01' : 'Cell_02'}
@@ -67,41 +100,82 @@ export function CellsPage() {
       <Panel
         title={`Model 3D ${selectedCell === 'cell_01' ? 'Cell_01' : 'Cell_02'} (Ketuk bagian untuk detail)`}
       >
-        <LazyCellViewer cellKey={selectedCell} heightClassName="h-[340px] sm:h-[400px]" />
+        <IsolatedCellViewer cellKey={selectedCell} heightClassName="h-[340px] sm:h-[400px]" />
       </Panel>
 
       {isLoading ? (
-        <Skeleton height={110} />
+        <Skeleton height={150} />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Panel>
-            <Metric
-              label={`Suhu ${selectedCell === 'cell_01' ? 'Cell_01' : 'Cell_02'}`}
-              value={cellSlot.data?.sensor_status === 'valid' ? cellSlot.data.temperature_c : null}
+          <WidgetCard
+            label={`Suhu ${selectedCell === 'cell_01' ? 'Cell_01' : 'Cell_02'}`}
+            value={
+              cellSlot.data?.sensor_status === 'valid' && devStatus.freshness !== 'offline'
+                ? cellSlot.data.temperature_c
+                : null
+            }
+            unit="°C"
+            decimals={1}
+            status={cellSlot.invalid ? 'invalid' : cellFreshness.state}
+            ageLabel={cellFreshness.ageLabel}
+          >
+            <RangeBar
+              label="Rentang Aman Termal"
+              value={
+                cellSlot.data?.sensor_status === 'valid' &&
+                !cellSlot.invalid &&
+                devStatus.freshness !== 'offline'
+                  ? cellSlot.data.temperature_c
+                  : null
+              }
+              min={15}
+              max={90}
+              warnAbove={75}
+              faultAbove={85}
               unit="°C"
-              decimals={1}
-              freshness={cellFreshness.state}
-              ageLabel={cellFreshness.ageLabel}
             />
-          </Panel>
+          </WidgetCard>
 
-          <Panel title="Status Sensor Suhu (DS18B20 / PT1000)">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-13 text-text-mid">Pembacaan sensor</span>
-              <StatusPill
-                status={
-                  cellSlot.invalid
-                    ? 'fault'
-                    : cellSlot.data?.sensor_status === 'valid'
-                      ? 'ok'
-                      : cellSlot.data?.sensor_status === 'not_installed'
-                        ? 'not_installed'
-                        : 'offline'
-                }
-                label={cellSlot.invalid ? 'Payload rusak' : (cellSlot.data?.sensor_status ?? '—')}
-              />
-            </div>
-          </Panel>
+          <WidgetCard
+            label="Progres Fase & Sensor"
+            status={
+              cellSlot.invalid
+                ? 'fault'
+                : cellSlot.data?.sensor_status === 'valid'
+                  ? 'ok'
+                  : cellSlot.data?.sensor_status === 'not_installed'
+                    ? 'not_installed'
+                    : 'offline'
+            }
+            statusLabel={
+              cellSlot.invalid ? 'Payload rusak' : (cellSlot.data?.sensor_status ?? '—')
+            }
+          >
+            {(() => {
+              const activePhase = cellSlot.data?.phase ?? 'unknown';
+              const meta =
+                devStatus.freshness === 'offline'
+                  ? PHASE_PROGRESS.unknown
+                  : PHASE_PROGRESS[activePhase];
+              return (
+                <div className="flex items-center justify-between gap-3">
+                  <RingGauge
+                    value={meta.pct}
+                    centerText={meta.pct !== null ? `${String(meta.pct)}%` : '—'}
+                    sublabel={devStatus.freshness === 'offline' ? 'Offline' : meta.text}
+                    label="Progres Siklus"
+                    status={meta.status}
+                    size={112}
+                  />
+                  <div className="flex flex-col gap-1 text-11 text-on-surface-muted min-w-0">
+                    <span>Sensor: {cellSlot.data?.sensor_status ?? '—'}</span>
+                    <span>Fase: {devStatus.freshness === 'offline' ? '—' : activePhase}</span>
+                    <span>Batas aman: 15–85 °C</span>
+                  </div>
+                </div>
+              );
+            })()}
+          </WidgetCard>
         </div>
       )}
 
@@ -116,14 +190,14 @@ export function CellsPage() {
             description="Perubahan fase selama sesi aktif akan tercatat di sini."
           />
         ) : (
-          <ul className="divide-y divide-line">
+          <ul className="divide-y divide-outline-nav">
             {phaseHistory.map((item, idx) => (
               <li
                 key={`${item.ts}-${String(idx)}`}
-                className="flex items-center justify-between py-2 text-13"
+                className="flex items-center justify-between py-2 text-12"
               >
-                <span className="font-mono text-text-hi">{item.phase}</span>
-                <span className="font-mono text-11 text-text-lo tabular-nums">
+                <span className="font-medium text-on-surface">{item.phase}</span>
+                <span className="text-11 text-on-surface-muted tabular-nums">
                   {formatShortTime(item.ts)}
                 </span>
               </li>

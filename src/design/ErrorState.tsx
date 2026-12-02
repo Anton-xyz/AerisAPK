@@ -19,17 +19,17 @@ export function ErrorState({
   return (
     <div
       role="alert"
-      className={`flex flex-col items-start gap-3 rounded border border-fault/40 bg-fault/5 p-4 ${className}`}
+      className={`aeris-card flex flex-col items-start gap-3 p-4 ${className}`}
     >
       <div className="flex items-start gap-2.5">
         <OctagonAlert
-          className="mt-0.5 h-4 w-4 shrink-0 text-fault"
-          strokeWidth={1.5}
+          className="mt-0.5 h-4 w-4 shrink-0 text-error"
+          strokeWidth={1.75}
           aria-hidden="true"
         />
         <div className="flex flex-col gap-1">
-          <span className="text-13 font-medium text-text-hi">{title}</span>
-          <p className="text-13 text-text-mid">{message}</p>
+          <span className="text-13 font-semibold text-on-surface">{title}</span>
+          <p className="text-12 text-on-surface-muted">{message}</p>
         </div>
       </div>
       {onRetry ? (

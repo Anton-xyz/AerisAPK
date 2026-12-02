@@ -22,14 +22,19 @@ export function LoginScreen() {
   };
 
   return (
-    <main className="min-h-screen w-full bg-ink-950 text-text-hi flex items-center justify-center p-4">
-      <div className="w-full max-w-sm flex flex-col gap-4">
+    <main className="min-h-screen w-full bg-bg text-on-surface flex items-center justify-center p-6">
+      <div className="w-full max-w-sm flex flex-col gap-6">
         <div className="flex flex-col gap-1">
-          <span className="font-mono text-11 uppercase tracking-[0.08em] text-violet-300">
-            AERIS T2 MONITOR
-          </span>
-          <h1 className="text-20 font-medium text-text-hi">Akses Telemetri</h1>
-          <p className="text-13 text-text-mid">Pemantauan direct air capture CO₂ (hanya baca).</p>
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-brand-purple" aria-hidden="true" />
+            <span className="text-11 font-medium text-on-surface-muted">
+              AERIS T2 MONITOR
+            </span>
+          </div>
+          <h1 className="text-20 font-semibold text-on-surface">Akses Telemetri</h1>
+          <p className="text-12 text-on-surface-muted">
+            Pemantauan direct air capture CO₂ (hanya baca).
+          </p>
         </div>
 
         {!configured ? (
@@ -69,7 +74,7 @@ export function LoginScreen() {
               {error ? <ErrorState title="Gagal masuk" message={error} /> : null}
 
               <label className="flex flex-col gap-1">
-                <span className="text-11 uppercase tracking-[0.08em] text-text-mid">Email</span>
+                <span className="text-11 text-on-surface-muted">Email</span>
                 <input
                   type="email"
                   autoComplete="email"
@@ -80,12 +85,12 @@ export function LoginScreen() {
                     setEmail(e.target.value);
                   }}
                   placeholder="operator@aeris.id"
-                  className="rounded-sm border border-line bg-ink-950 px-3 py-2 text-13 text-text-hi placeholder:text-text-lo focus:border-violet-500 focus:outline-none"
+                  className="min-h-[48px] rounded-card bg-bg px-3.5 py-2.5 text-13 text-on-surface placeholder:text-on-surface-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
                 />
               </label>
 
               <label className="flex flex-col gap-1">
-                <span className="text-11 uppercase tracking-[0.08em] text-text-mid">
+                <span className="text-11 text-on-surface-muted">
                   Kata Sandi
                 </span>
                 <input
@@ -98,7 +103,7 @@ export function LoginScreen() {
                     setPassword(e.target.value);
                   }}
                   placeholder="••••••••"
-                  className="rounded-sm border border-line bg-ink-950 px-3 py-2 text-13 text-text-hi placeholder:text-text-lo focus:border-violet-500 focus:outline-none"
+                  className="min-h-[48px] rounded-card bg-bg px-3.5 py-2.5 text-13 text-on-surface placeholder:text-on-surface-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
                 />
               </label>
 

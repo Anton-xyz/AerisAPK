@@ -22,7 +22,7 @@ export function Tabs<T extends string = string>({
   return (
     <div
       role="tablist"
-      className={`flex items-center border-b border-line overflow-x-auto ${className}`}
+      className={`flex items-center border-b border-outline-nav overflow-x-auto ${className}`}
     >
       {items.map((item) => {
         const active = item.id === value;
@@ -35,8 +35,8 @@ export function Tabs<T extends string = string>({
             onClick={() => {
               onChange(item.id);
             }}
-            className={`relative flex items-center gap-1.5 px-3 py-2.5 text-13 font-medium whitespace-nowrap transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-violet-300 ${
-              active ? 'text-text-hi' : 'text-text-mid hover:text-text-hi'
+            className={`relative flex min-h-[48px] items-center gap-1.5 px-3 py-2.5 text-13 whitespace-nowrap transition-colors duration-150 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2 ${
+              active ? 'text-on-surface font-semibold' : 'text-on-surface-muted font-medium hover:text-on-surface'
             }`}
           >
             {item.icon}
@@ -44,7 +44,7 @@ export function Tabs<T extends string = string>({
             {active ? (
               <span
                 aria-hidden="true"
-                className="absolute inset-x-0 bottom-0 h-[2px] bg-metallic-violet"
+                className="absolute inset-x-0 bottom-0 h-[2px] bg-nav-active-dot"
               />
             ) : null}
           </button>

@@ -17,6 +17,7 @@ import {
   type PressureData,
   type SystemData,
 } from '@/data/schema';
+import type { DataSourceKind } from '@/data/sources/types';
 import {
   appendToRingBuffer,
   createRingBuffer,
@@ -90,10 +91,13 @@ function createInitialSeries(): RingBuffersState {
 
 export interface LiveStoreState {
   deviceId: string;
+  deviceIdConfirmed: boolean;
+  dataSource: DataSourceKind;
   demoMode: boolean;
 
   internetOnline: boolean;
   firebaseConnected: boolean;
+  mqttClientConnected: boolean;
   deviceOnline: boolean | null;
 
   connection: NodeSlot<ConnectionData>;
@@ -107,6 +111,7 @@ export interface LiveStoreState {
   lastUpdate: string | null;
   lastUpdateError: string | null;
   listenerError: string | null;
+  retryNonce: number;
 
   lastValidTs: LastValidTsMap;
   phaseHistory: {
@@ -116,24 +121,40 @@ export interface LiveStoreState {
   series: RingBuffersState;
 
   setDeviceId: (id: string) => void;
+  confirmDeviceId: (id: string) => void;
+  setDataSource: (source: DataSourceKind) => void;
   setDemoMode: (enabled: boolean) => void;
   setInternetOnline: (online: boolean) => void;
   setFirebaseConnected: (connected: boolean) => void;
+  setMqttClientConnected: (connected: boolean) => void;
+  setDeviceOnline: (online: boolean | null) => void;
   setListenerError: (err: string | null) => void;
   applyRawNode: (node: NodeKey, raw: unknown) => void;
   applyRawLastUpdate: (raw: unknown) => void;
+  retryConnection: () => void;
   resetTelemetry: () => void;
 }
 
-const DEFAULT_DEVICE_ID = import.meta.env.VITE_DEFAULT_DEVICE_ID?.trim() || 'aeris_t2_001';
+const DEFAULT_DEVICE_ID = import.meta.env.VITE_DEVICE_ID?.trim() || 'B5ED20';
+
+function readDefaultDataSource(): DataSourceKind {
+  const raw = import.meta.env.VITE_DATA_SOURCE?.trim().toLowerCase();
+  if (raw === 'firebase' || raw === 'demo' || raw === 'mqtt') return raw;
+  return 'mqtt';
+}
+
+const INITIAL_DATA_SOURCE = readDefaultDataSource();
 
 export const useLiveStore = create<LiveStoreState>((set) => ({
   deviceId: DEFAULT_DEVICE_ID,
-  demoMode: false,
+  deviceIdConfirmed: false,
+  dataSource: INITIAL_DATA_SOURCE,
+  demoMode: INITIAL_DATA_SOURCE === 'demo',
 
   internetOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
   firebaseConnected: false,
-  deviceOnline: null,
+  mqttClientConnected: false,
+  deviceOnline: INITIAL_DATA_SOURCE === 'demo' ? true : null,
 
   connection: emptySlot(),
   environment: emptySlot(),
@@ -146,6 +167,7 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
   lastUpdate: null,
   lastUpdateError: null,
   listenerError: null,
+  retryNonce: 0,
 
   lastValidTs: emptyLastValid(),
   phaseHistory: { cell_01: [], cell_02: [] },
@@ -171,8 +193,62 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
     });
   },
 
-  setDemoMode: (enabled) => {
+  confirmDeviceId: (id) => {
+    const cleaned = id.trim();
+    if (!cleaned) return;
     set({
+      deviceId: cleaned,
+      deviceIdConfirmed: true,
+      connection: emptySlot(),
+      environment: emptySlot(),
+      cell_01: emptySlot(),
+      cell_02: emptySlot(),
+      pressure: emptySlot(),
+      system: emptySlot(),
+      diagnostics: emptySlot(),
+      ml: emptySlot(),
+      lastUpdate: null,
+      lastUpdateError: null,
+      listenerError: null,
+      deviceOnline: null,
+      lastValidTs: emptyLastValid(),
+      phaseHistory: { cell_01: [], cell_02: [] },
+      series: createInitialSeries(),
+    });
+  },
+
+  setDataSource: (source) => {
+    set({
+      dataSource: source,
+      demoMode: source === 'demo',
+      connection: emptySlot(),
+      environment: emptySlot(),
+      cell_01: emptySlot(),
+      cell_02: emptySlot(),
+      pressure: emptySlot(),
+      system: emptySlot(),
+      diagnostics: emptySlot(),
+      ml: emptySlot(),
+      lastUpdate: null,
+      lastUpdateError: null,
+      listenerError: null,
+      firebaseConnected: false,
+      mqttClientConnected: false,
+      deviceOnline: source === 'demo' ? true : null,
+      lastValidTs: emptyLastValid(),
+      phaseHistory: { cell_01: [], cell_02: [] },
+      series: createInitialSeries(),
+    });
+  },
+
+  setDemoMode: (enabled) => {
+    const nextSource: DataSourceKind = enabled
+      ? 'demo'
+      : INITIAL_DATA_SOURCE === 'demo'
+        ? 'mqtt'
+        : INITIAL_DATA_SOURCE;
+    set({
+      dataSource: nextSource,
       demoMode: enabled,
       connection: emptySlot(),
       environment: emptySlot(),
@@ -185,6 +261,8 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
       lastUpdate: null,
       lastUpdateError: null,
       listenerError: null,
+      firebaseConnected: false,
+      mqttClientConnected: false,
       deviceOnline: enabled ? true : null,
       lastValidTs: emptyLastValid(),
       phaseHistory: { cell_01: [], cell_02: [] },
@@ -198,6 +276,14 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
 
   setFirebaseConnected: (connected) => {
     set({ firebaseConnected: connected });
+  },
+
+  setMqttClientConnected: (connected) => {
+    set({ mqttClientConnected: connected });
+  },
+
+  setDeviceOnline: (online) => {
+    set({ deviceOnline: online });
   },
 
   setListenerError: (err) => {
@@ -405,6 +491,13 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
       return;
     }
     set({ lastUpdate: res.data, lastUpdateError: null });
+  },
+
+  retryConnection: () => {
+    set((state) => ({
+      retryNonce: state.retryNonce + 1,
+      listenerError: null,
+    }));
   },
 
   resetTelemetry: () => {

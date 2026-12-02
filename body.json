@@ -1,0 +1,1 @@
+{"fields":{"device_id":{"stringValue":"B5ED20"},"ts":{"stringValue":"2026-12-01T01:00:00Z"},"expireAt":{"timestampValue":"2026-12-31T01:00:00Z"},"co2_ppm":{"doubleValue":584},"temperature_c":{"doubleValue":27.8},"humidity_rh":{"doubleValue":61.2},"co2_valid":{"booleanValue":true},"dht_valid":{"booleanValue":true}}}

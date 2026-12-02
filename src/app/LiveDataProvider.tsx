@@ -5,22 +5,25 @@ import { useAuthStore } from '@/data/authStore';
 import { firebaseServices } from '@/data/firebase';
 import { setFreshnessClockPaused } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
-import { attachLiveListeners } from '@/data/liveSubscription';
-import { startDemoSimulator } from '@/data/simulator';
+import { demoSource } from '@/data/sources/demo';
+import { firebaseSource } from '@/data/sources/firebase';
+import { mqttSource } from '@/data/sources/mqtt';
 
 export interface LiveDataProviderProps {
   children: ReactNode;
 }
 
 export function LiveDataProvider({ children }: LiveDataProviderProps) {
-  const demoMode = useLiveStore((s) => s.demoMode);
+  const dataSource = useLiveStore((s) => s.dataSource);
   const deviceId = useLiveStore((s) => s.deviceId);
+  const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
+  const retryNonce = useLiveStore((s) => s.retryNonce);
   const user = useAuthStore((s) => s.user);
   const [appActive, setAppActive] = useState<boolean>(() =>
     typeof document !== 'undefined' ? document.visibilityState !== 'hidden' : true,
   );
 
-  // Layer (a): HP <-> internet
+  // Internet HP status
   useEffect(() => {
     const syncOnline = () => {
       useLiveStore.getState().setInternetOnline(navigator.onLine);
@@ -63,22 +66,26 @@ export function LiveDataProvider({ children }: LiveDataProviderProps) {
     setFreshnessClockPaused(!appActive);
   }, [appActive]);
 
-  // Attach RTDB listeners or Demo Simulator only while active
+  // Attach active data source only while app is active in foreground and deviceId is confirmed
   useEffect(() => {
-    if (!appActive) {
+    if (!appActive || !deviceIdConfirmed) {
       return;
     }
 
-    if (demoMode) {
-      return startDemoSimulator(2000);
+    if (dataSource === 'demo') {
+      return demoSource.start(deviceId);
+    }
+
+    if (dataSource === 'mqtt') {
+      return mqttSource.start(deviceId);
     }
 
     if (!firebaseServices.configured || !user) {
       return;
     }
 
-    return attachLiveListeners(deviceId);
-  }, [appActive, demoMode, deviceId, user]);
+    return firebaseSource.start(deviceId);
+  }, [appActive, dataSource, deviceId, deviceIdConfirmed, retryNonce, user]);
 
   return <>{children}</>;
 }

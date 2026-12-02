@@ -8,7 +8,7 @@ export function Skeleton({ className = '', height }: SkeletonProps) {
     <div
       aria-hidden="true"
       style={height !== undefined ? { height: `${String(height)}px` } : undefined}
-      className={`w-full rounded-sm border border-line bg-ink-800/80 animate-pulse ${className}`}
+      className={`w-full rounded-sm animate-aeris-skeleton ${className}`}
     />
   );
 }

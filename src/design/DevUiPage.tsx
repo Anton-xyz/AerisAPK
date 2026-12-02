@@ -7,21 +7,29 @@ import {
   ErrorState,
   LiveChart,
   Metric,
+  MiniBars,
   Panel,
   PhaseIndicator,
+  RangeBar,
+  RingGauge,
   Skeleton,
   Sparkline,
   StatusPill,
   Tabs,
+  TrendArea,
+  WidgetCard,
   type TabItem,
 } from '@/design';
 import {
   CHART_CELL_TEMP_SERIES,
   CHART_CO2_SERIES,
   CHART_TIMESTAMPS,
+  HOURLY_BAR_TIMESTAMPS,
+  HOURLY_BAR_VALUES,
   METRIC_FIXTURES,
   PHASE_FIXTURES,
   STATUS_PILL_FIXTURES,
+  WIDGET_CARD_FIXTURES,
 } from '@/design/__fixtures__/components';
 
 type DemoTab = 'normal' | 'states' | 'charts';
@@ -162,6 +170,87 @@ export default function DevUiPage() {
             />
           </div>
         </Panel>
+
+        {/* WidgetCard — Semua State */}
+        <Panel title="WidgetCard — Fresh / Valid / Stale / Offline / Invalid / Not Installed / Kosong">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {WIDGET_CARD_FIXTURES.map((w) => (
+              <WidgetCard
+                key={w.id}
+                label={w.label}
+                value={w.value}
+                unit={w.unit}
+                decimals={w.decimals}
+                status={w.status}
+                statusLabel={w.statusLabel}
+                ageLabel={w.ageLabel}
+                subtitle={w.subtitle}
+              />
+            ))}
+          </div>
+        </Panel>
+
+        {/* RingGauge & RangeBar */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Panel title="RingGauge — Progres Fase & Kosong">
+            <div className="flex flex-wrap items-center justify-around gap-4">
+              <RingGauge value={40} centerText="40%" sublabel="Capture" label="Normal" size={116} />
+              <RingGauge
+                value={80}
+                centerText="80%"
+                sublabel="Regen"
+                label="Peringatan"
+                status="warn"
+                size={116}
+              />
+              <RingGauge
+                value={null}
+                centerText="—"
+                sublabel="Offline"
+                label="Kosong"
+                status="offline"
+                size={116}
+              />
+            </div>
+          </Panel>
+
+          <Panel title="RangeBar — Rentang Aman Termal">
+            <div className="flex flex-col gap-4">
+              <RangeBar label="Normal (34.6 °C)" value={34.6} min={15} max={90} warnAbove={75} faultAbove={85} unit="°C" />
+              <RangeBar label="Tinggi (79.5 °C)" value={79.5} min={15} max={90} warnAbove={75} faultAbove={85} unit="°C" />
+              <RangeBar label="Kosong / Invalid" value={null} min={15} max={90} unit="°C" />
+            </div>
+          </Panel>
+        </div>
+
+        {/* TrendArea & MiniBars */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Panel title="TrendArea — Tren & Kosong">
+            <div className="flex flex-col gap-3">
+              <TrendArea
+                timestamps={CHART_TIMESTAMPS}
+                values={CHART_CO2_SERIES}
+                label="CO₂"
+                unit="ppm"
+                height={140}
+              />
+              <TrendArea timestamps={[]} values={[]} label="CO₂" height={90} />
+            </div>
+          </Panel>
+
+          <Panel title="MiniBars — Ringkasan per Jam & Kosong">
+            <div className="flex flex-col gap-3">
+              <MiniBars
+                timestamps={HOURLY_BAR_TIMESTAMPS}
+                values={HOURLY_BAR_VALUES}
+                label="Rata-rata CO₂"
+                unit="ppm"
+                height={140}
+              />
+              <MiniBars timestamps={[]} values={[]} label="Kosong" height={90} />
+            </div>
+          </Panel>
+        </div>
       </main>
     </div>
   );

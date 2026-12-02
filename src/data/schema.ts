@@ -17,6 +17,7 @@ export interface EnvironmentData {
   humidity_rh: number | null;
   co2_valid: boolean;
   dht_valid: boolean;
+  cycle_count?: number;
   ts: string;
   seq: number;
 }
@@ -25,14 +26,20 @@ export interface CellData {
   temperature_c: number | null;
   phase: Phase;
   sensor_status: SensorStatus;
+  heater_on?: boolean;
+  servo_open?: boolean;
+  remaining_sec?: number;
   ts: string;
   seq: number;
 }
 
 export interface PressureData {
   pressure_kpa: number | null;
+  pressure_mbar?: number | null;
   measurement_type: 'absolute' | 'gauge';
   sensor_status: SensorStatus;
+  pump_on?: boolean;
+  valve_open?: boolean;
   ts: string;
 }
 
@@ -72,8 +79,16 @@ export interface LiveDevicePayload {
 export type TelemetryStream = 'environment' | 'cell_01' | 'cell_02' | 'pressure';
 
 export interface TelemetryMinuteDoc<TSample = Record<string, unknown>> {
-  stream: TelemetryStream;
-  samples: TSample[];
+  device_id?: string;
+  stream?: TelemetryStream;
+  ts?: string;
+  expireAt?: unknown;
+  samples?: TSample[];
+  co2_ppm?: number | null;
+  temperature_c?: number | null;
+  humidity_rh?: number | null;
+  co2_valid?: boolean;
+  dht_valid?: boolean;
 }
 
 export interface DeviceEventDoc {
@@ -130,8 +145,29 @@ function isNullableIsoString(v: unknown): v is string | null {
   return v === null || isIsoString(v);
 }
 
-function isPhase(v: unknown): v is Phase {
-  return typeof v === 'string' && PHASES.has(v);
+function normalizePhase(v: unknown): Phase | null {
+  if (typeof v !== 'string') return null;
+  const lower = v.trim().toLowerCase();
+  if (PHASES.has(lower)) return lower as Phase;
+  switch (lower) {
+    case 'heating':
+    case 'desorb':
+    case 'desorption':
+    case 'regen':
+      return 'regeneration';
+    case 'adsorb':
+    case 'adsorption':
+      return 'capture';
+    case 'cool':
+    case 'cooling':
+      return 'isolation';
+    case 'purge':
+      return 'harvest';
+    case 'error':
+      return 'fault';
+    default:
+      return null;
+  }
 }
 
 function isSensorStatus(v: unknown): v is SensorStatus {
@@ -140,6 +176,21 @@ function isSensorStatus(v: unknown): v is SensorStatus {
 
 export function parseConnectionData(raw: unknown): ValidationResult<ConnectionData> {
   if (!isRecord(raw)) return { ok: false, error: 'connection bukan objek' };
+
+  // Terima payload LWT minimal {"online": false} dari broker MQTT
+  if (raw['online'] === false && Object.keys(raw).length === 1) {
+    return {
+      ok: true,
+      data: {
+        online: false,
+        wifi_rssi_dbm: Number.NaN,
+        mqtt_connected: false,
+        uptime_s: Number.NaN,
+        fw_version: '—',
+      },
+    };
+  }
+
   if (
     !isBool(raw['online']) ||
     !isFiniteNum(raw['wifi_rssi_dbm']) ||
@@ -163,72 +214,125 @@ export function parseConnectionData(raw: unknown): ValidationResult<ConnectionDa
 
 export function parseEnvironmentData(raw: unknown): ValidationResult<EnvironmentData> {
   if (!isRecord(raw)) return { ok: false, error: 'environment bukan objek' };
+  const co2 = raw['co2_ppm'] ?? null;
+  const temp = raw['temperature_c'] ?? null;
+  const rh = raw['humidity_rh'] ?? null;
+  const ts = raw['ts'];
+
   if (
-    !isNullableFiniteNum(raw['co2_ppm']) ||
-    !isNullableFiniteNum(raw['temperature_c']) ||
-    !isNullableFiniteNum(raw['humidity_rh']) ||
-    !isBool(raw['co2_valid']) ||
-    !isBool(raw['dht_valid']) ||
-    !isIsoString(raw['ts']) ||
-    !isFiniteNum(raw['seq'])
+    !isNullableFiniteNum(co2) ||
+    !isNullableFiniteNum(temp) ||
+    !isNullableFiniteNum(rh) ||
+    !isIsoString(ts)
   ) {
     return { ok: false, error: 'field environment tidak valid' };
   }
+
+  const co2Valid = isBool(raw['co2_valid']) ? raw['co2_valid'] : isFiniteNum(co2);
+  const dhtValid = isBool(raw['dht_valid'])
+    ? raw['dht_valid']
+    : isFiniteNum(temp) || isFiniteNum(rh);
+  const seq = isFiniteNum(raw['seq']) ? raw['seq'] : Date.parse(ts);
+
+  const cycleCount = isFiniteNum(raw['cycle_count']) ? raw['cycle_count'] : undefined;
+
   return {
     ok: true,
     data: {
-      co2_ppm: raw['co2_ppm'],
-      temperature_c: raw['temperature_c'],
-      humidity_rh: raw['humidity_rh'],
-      co2_valid: raw['co2_valid'],
-      dht_valid: raw['dht_valid'],
-      ts: raw['ts'],
-      seq: raw['seq'],
+      co2_ppm: co2,
+      temperature_c: temp,
+      humidity_rh: rh,
+      co2_valid: co2Valid,
+      dht_valid: dhtValid,
+      ...(cycleCount !== undefined ? { cycle_count: cycleCount } : {}),
+      ts,
+      seq,
     },
   };
 }
 
 export function parseCellData(raw: unknown): ValidationResult<CellData> {
   if (!isRecord(raw)) return { ok: false, error: 'cell bukan objek' };
-  if (
-    !isNullableFiniteNum(raw['temperature_c']) ||
-    !isPhase(raw['phase']) ||
-    !isSensorStatus(raw['sensor_status']) ||
-    !isIsoString(raw['ts']) ||
-    !isFiniteNum(raw['seq'])
-  ) {
+  const rawTemp = 'temperature_c' in raw ? raw['temperature_c'] : (raw['temp_c'] ?? null);
+  const phase = normalizePhase(raw['phase']);
+  const ts = raw['ts'];
+
+  if (!isNullableFiniteNum(rawTemp) || !phase || !isIsoString(ts)) {
     return { ok: false, error: 'field cell tidak valid' };
   }
+
+  const sensorStatus = isSensorStatus(raw['sensor_status'])
+    ? raw['sensor_status']
+    : isFiniteNum(rawTemp)
+      ? 'valid'
+      : 'invalid';
+  const seq = isFiniteNum(raw['seq']) ? raw['seq'] : Date.parse(ts);
+  const heaterOn = isBool(raw['heater_on']) ? raw['heater_on'] : undefined;
+  const servoOpen = isBool(raw['servo_open']) ? raw['servo_open'] : undefined;
+  const remainingSec = isFiniteNum(raw['remaining_sec']) ? raw['remaining_sec'] : undefined;
+
   return {
     ok: true,
     data: {
-      temperature_c: raw['temperature_c'],
-      phase: raw['phase'],
-      sensor_status: raw['sensor_status'],
-      ts: raw['ts'],
-      seq: raw['seq'],
+      temperature_c: rawTemp,
+      phase,
+      sensor_status: sensorStatus,
+      ...(heaterOn !== undefined ? { heater_on: heaterOn } : {}),
+      ...(servoOpen !== undefined ? { servo_open: servoOpen } : {}),
+      ...(remainingSec !== undefined ? { remaining_sec: remainingSec } : {}),
+      ts,
+      seq,
     },
   };
 }
 
 export function parsePressureData(raw: unknown): ValidationResult<PressureData> {
   if (!isRecord(raw)) return { ok: false, error: 'pressure bukan objek' };
-  const mType = raw['measurement_type'];
-  if (
-    !isNullableFiniteNum(raw['pressure_kpa']) ||
-    (mType !== 'absolute' && mType !== 'gauge') ||
-    !isSensorStatus(raw['sensor_status']) ||
-    !isIsoString(raw['ts'])
-  ) {
+
+  let pressureKpa: number | null = null;
+  let pressureMbar: number | null | undefined = undefined;
+  if ('pressure_kpa' in raw) {
+    if (!isNullableFiniteNum(raw['pressure_kpa'])) {
+      return { ok: false, error: 'field pressure tidak valid' };
+    }
+    pressureKpa = raw['pressure_kpa'];
+  } else if ('pressure_mbar' in raw) {
+    const mbar = raw['pressure_mbar'];
+    if (!isNullableFiniteNum(mbar)) {
+      return { ok: false, error: 'field pressure tidak valid' };
+    }
+    pressureMbar = mbar;
+    pressureKpa = mbar !== null ? Number((mbar * 0.1).toFixed(3)) : null;
+  } else {
     return { ok: false, error: 'field pressure tidak valid' };
   }
+
+  const rawType = raw['measurement_type'];
+  const mType: 'absolute' | 'gauge' =
+    rawType === 'absolute' || rawType === 'gauge' ? rawType : 'gauge';
+  const ts = raw['ts'];
+  if (!isIsoString(ts)) {
+    return { ok: false, error: 'field pressure tidak valid' };
+  }
+
+  const sensorStatus = isSensorStatus(raw['sensor_status'])
+    ? raw['sensor_status']
+    : isFiniteNum(pressureKpa)
+      ? 'valid'
+      : 'not_installed';
+  const pumpOn = isBool(raw['pump_on']) ? raw['pump_on'] : undefined;
+  const valveOpen = isBool(raw['valve_open']) ? raw['valve_open'] : undefined;
+
   return {
     ok: true,
     data: {
-      pressure_kpa: raw['pressure_kpa'],
+      pressure_kpa: pressureKpa,
+      ...(pressureMbar !== undefined ? { pressure_mbar: pressureMbar } : {}),
       measurement_type: mType,
-      sensor_status: raw['sensor_status'],
-      ts: raw['ts'],
+      sensor_status: sensorStatus,
+      ...(pumpOn !== undefined ? { pump_on: pumpOn } : {}),
+      ...(valveOpen !== undefined ? { valve_open: valveOpen } : {}),
+      ts,
     },
   };
 }
@@ -237,8 +341,9 @@ export function parseSystemData(raw: unknown): ValidationResult<SystemData> {
   if (!isRecord(raw)) return { ok: false, error: 'system bukan objek' };
   const cmd = raw['blower_commanded'];
   const meas = raw['blower_measured'];
+  const phaseSummary = normalizePhase(raw['phase_summary']);
   if (
-    !isPhase(raw['phase_summary']) ||
+    !phaseSummary ||
     (cmd !== 'on' && cmd !== 'off' && cmd !== null) ||
     (meas !== 'on' && meas !== 'off' && meas !== 'unknown')
   ) {
@@ -247,7 +352,7 @@ export function parseSystemData(raw: unknown): ValidationResult<SystemData> {
   return {
     ok: true,
     data: {
-      phase_summary: raw['phase_summary'],
+      phase_summary: phaseSummary,
       blower_commanded: cmd,
       blower_measured: meas,
     },

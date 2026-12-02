@@ -1,33 +1,16 @@
-# Dependencies
-node_modules
-.pnp
-.pnp.js
-
-# Build outputs
-dist
-dist-ssr
-*.local
-
-# Environment files
+# Kredensial & Environment Variables (WAJIB DIABAIKAN)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+secrets/
+*.json.bak
 *firebase-adminsdk*.json
-serviceAccount*.json
 
-# Android / Capacitor generated
-android/app/build
-android/.gradle
-android/local.properties
-android/keystore.properties
-*.keystore
-*.jks
-android/app/src/main/assets/public
-
-# Editor / OS
-.vscode/*
-!.vscode/extensions.json
-.idea
+# Dependencies & Build Output
+node_modules/
+dist/
+.firebase/
+android/app/build/
+android/.gradle/
+verify_live_mqtt.mjs
 .DS_Store
-Thumbs.db
-*.log
