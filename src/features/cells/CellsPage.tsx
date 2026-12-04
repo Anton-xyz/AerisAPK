@@ -13,6 +13,7 @@ import {
   type RingGaugeStatus,
 } from '@/design';
 import { LazyCellViewer } from '@/three/LazyCellViewer';
+import { AddDevicePrompt } from '@/features/devices/AddDevicePrompt';
 
 type CellKey = 'cell_01' | 'cell_02';
 
@@ -50,6 +51,7 @@ export function CellsPage() {
   const nowMs = useNowMs();
 
   const cellSlot = useLiveStore((s) => s[selectedCell]);
+  const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
   const phaseHistory = useLiveStore((s) => s.phaseHistory[selectedCell]);
   const deviceOnline = useLiveStore((s) => s.deviceOnline);
   const lastUpdate = useLiveStore((s) => s.lastUpdate);
@@ -72,6 +74,10 @@ export function CellsPage() {
   });
 
   const isLoading = !lastUpdate && !cellSlot.data && !demoMode;
+
+  if (!deviceIdConfirmed) {
+    return <AddDevicePrompt pageTitle="Inspeksi Cell" />;
+  }
 
   return (
     <div className="flex flex-col gap-4">

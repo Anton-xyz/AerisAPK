@@ -16,6 +16,7 @@ import {
   WidgetCard,
 } from '@/design';
 import { COLORS } from '@/design/tokens';
+import { AddDevicePrompt } from '@/features/devices/AddDevicePrompt';
 
 function formatCellSubtitle(cell: CellData | null): string | undefined {
   if (!cell) return undefined;
@@ -170,6 +171,7 @@ export function LivePage() {
   const [ptcFeedback, setPtcFeedback] = useState<string | null>(null);
   const [ptcError, setPtcError] = useState<string | null>(null);
 
+  const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
   const dataSource = useLiveStore((s) => s.dataSource);
   const mqttClientConnected = useLiveStore((s) => s.mqttClientConnected);
   const rawSeries = useLiveStore((s) => s.series);
@@ -282,6 +284,10 @@ export function LivePage() {
   );
 
   const isLoading = !lastUpdate && series.co2.timestamps.length === 0 && !listenerError;
+
+  if (!deviceIdConfirmed) {
+    return <AddDevicePrompt pageTitle="Grafik Live" />;
+  }
 
   return (
     <div className="flex flex-col gap-4">

@@ -19,6 +19,7 @@ import type { Phase } from '@/data/schema';
 import { useThrottledValue } from '@/data/useThrottledValue';
 import { Button, ErrorState, OverlappingAreaChart, Skeleton } from '@/design';
 import { COLORS } from '@/design/tokens';
+import { AddDevicePrompt } from '@/features/devices/AddDevicePrompt';
 import { LazyTowerViewer } from '@/three/LazyTowerViewer';
 
 const IsolatedTowerViewer = memo(function IsolatedTowerViewer({
@@ -37,6 +38,7 @@ function formatPhaseLabel(phase: Phase | undefined): string {
 
 export function OverviewPage() {
   const nowMs = useNowMs();
+  const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
   const deviceOnline = useLiveStore((s) => s.deviceOnline);
   const demoMode = useLiveStore((s) => s.demoMode);
   const lastUpdate = useLiveStore((s) => s.lastUpdate);
@@ -157,6 +159,10 @@ export function OverviewPage() {
     series.cell01Temp.timestamps.length >= series.cell02Temp.timestamps.length
       ? series.cell01Temp
       : series.cell02Temp;
+
+  if (!deviceIdConfirmed) {
+    return <AddDevicePrompt pageTitle="Ringkasan" />;
+  }
 
   return (
     <div className="flex flex-col">

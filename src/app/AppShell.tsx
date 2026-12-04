@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { Activity, Box, HeartPulse, LayoutDashboard, Settings } from 'lucide-react';
+import { Activity, Box, Cpu, HeartPulse, LayoutDashboard, Settings } from 'lucide-react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useBackOverlayStore } from '@/data/backOverlayStore';
 import { useLiveStore } from '@/data/liveStore';
@@ -25,11 +25,13 @@ const NAV_TABS = [
   { to: '/live', label: 'Live', icon: Activity },
   { to: '/cells', label: 'Cell', icon: Box },
   { to: '/health', label: 'Kesehatan', icon: HeartPulse },
+  { to: '/devices', label: 'Device', icon: Cpu },
 ] as const;
 
 export function AppShell({ children }: AppShellProps) {
   const demoMode = useLiveStore((s) => s.demoMode);
   const deviceId = useLiveStore((s) => s.deviceId);
+  const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
   const location = useLocation();
   const navigate = useNavigate();
   const isSettings = location.pathname === '/settings';
@@ -87,9 +89,11 @@ export function AppShell({ children }: AppShellProps) {
             <span className="text-20 font-semibold text-on-surface tracking-tight">
               AERIS T2
             </span>
-            <span className="text-12 font-normal text-on-surface truncate">
-              {deviceId}
-            </span>
+            {deviceIdConfirmed ? (
+              <span className="text-12 font-normal text-on-surface truncate">
+                {deviceId}
+              </span>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-1 relative">
@@ -155,9 +159,9 @@ export function AppShell({ children }: AppShellProps) {
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center pb-[calc(16px+env(safe-area-inset-bottom))]">
         <nav
           aria-label="Navigasi utama"
-          className="pointer-events-auto w-[84%] max-w-[360px] rounded-full bg-surface-media p-[3px]"
+          className="pointer-events-auto w-[92%] max-w-[420px] rounded-full bg-surface-media p-[3px]"
         >
-          <div className="grid grid-cols-4 h-[50px] rounded-full bg-surface-nav border border-outline-nav">
+          <div className="grid grid-cols-5 h-[50px] rounded-full bg-surface-nav border border-outline-nav">
             {NAV_TABS.map((tab) => {
               const Icon = tab.icon;
               return (

@@ -17,6 +17,7 @@ import {
   Skeleton,
   TrendArea,
 } from '@/design';
+import { AddDevicePrompt } from '@/features/devices/AddDevicePrompt';
 
 interface HistoryPoint {
   tsSec: number;
@@ -95,6 +96,7 @@ function todayDateStr(): string {
 
 export default function HistoryPage() {
   const deviceId = useLiveStore((s) => s.deviceId);
+  const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
   const configured = useAuthStore((s) => s.configured);
   const initialized = useAuthStore((s) => s.initialized);
   const user = useAuthStore((s) => s.user);
@@ -299,6 +301,10 @@ export default function HistoryPage() {
       setCleaning(false);
     }
   };
+
+  if (!deviceIdConfirmed) {
+    return <AddDevicePrompt pageTitle="Riwayat Telemetri" />;
+  }
 
   if (!configured) {
     return (

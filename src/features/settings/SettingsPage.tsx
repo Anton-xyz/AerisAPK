@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Cpu, ExternalLink, History, LogOut } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '@/data/authStore';
+import { useDeviceStore } from '@/data/deviceStore';
 import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
 import { usePreferencesStore } from '@/data/preferencesStore';
@@ -22,6 +23,7 @@ const SOURCE_OPTIONS: ReadonlyArray<{ id: DataSourceKind; label: string }> = [
 
 export function SettingsPage() {
   const deviceId = useLiveStore((s) => s.deviceId);
+  const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
   const dataSource = useLiveStore((s) => s.dataSource);
   const mqttClientConnected = useLiveStore((s) => s.mqttClientConnected);
   const deviceOnline = useLiveStore((s) => s.deviceOnline);
@@ -29,7 +31,6 @@ export function SettingsPage() {
   const envTs = useLiveStore((s) => s.environment.data?.ts ?? null);
   const connectionSlot = useLiveStore((s) => s.connection);
   const systemSlot = useLiveStore((s) => s.system);
-  const setDeviceId = useLiveStore((s) => s.setDeviceId);
   const setDataSource = useLiveStore((s) => s.setDataSource);
 
   const nowMs = useNowMs();
@@ -84,14 +85,14 @@ export function SettingsPage() {
   const lowQuality3D = usePreferencesStore((s) => s.lowQuality3D);
   const setLowQuality3D = usePreferencesStore((s) => s.setLowQuality3D);
 
-  const [draftId, setDraftId] = useState(deviceId);
+  const [draftId, setDraftId] = useState(deviceIdConfirmed ? deviceId : '');
   const mqttUrl =
     import.meta.env.VITE_MQTT_URL?.trim() || 'wss://w57dcd11.ala.asia-southeast1.emqxsl.com:8084/mqtt';
 
   const handleSaveDeviceId = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!draftId.trim()) return;
-    setDeviceId(draftId);
+    useDeviceStore.getState().addDevice(draftId);
   };
 
   return (

@@ -4,6 +4,7 @@ import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
 import type { SensorStatus } from '@/data/schema';
 import { Button, Panel, StatusPill, WidgetCard, type StatusKind } from '@/design';
+import { AddDevicePrompt } from '@/features/devices/AddDevicePrompt';
 
 function formatUptime(seconds: number | undefined): string {
   if (seconds === undefined || !Number.isFinite(seconds)) return '—';
@@ -38,6 +39,7 @@ function formatTs(tsIso: string | null): string {
 
 export function HealthPage() {
   const nowMs = useNowMs();
+  const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
   const dataSource = useLiveStore((s) => s.dataSource);
   const internetOnline = useLiveStore((s) => s.internetOnline);
   const firebaseConnected = useLiveStore((s) => s.firebaseConnected);
@@ -106,6 +108,10 @@ export function HealthPage() {
       lastValid: lastValidTs.pressure,
     },
   ];
+
+  if (!deviceIdConfirmed) {
+    return <AddDevicePrompt pageTitle="Kesehatan Sistem" />;
+  }
 
   return (
     <div className="flex flex-col gap-4">

@@ -10,9 +10,11 @@ import {
   StatusPill,
   WidgetCard,
 } from '@/design';
+import { AddDevicePrompt } from '@/features/devices/AddDevicePrompt';
 
 export function MlPage() {
   const nowMs = useNowMs();
+  const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
   const ml = useLiveStore((s) => s.ml);
   const rawAnomalySeries = useLiveStore((s) => s.series.anomalyScore);
   const anomalySeries = useThrottledValue(rawAnomalySeries, 250);
@@ -33,6 +35,10 @@ export function MlPage() {
     deviceOnline: devStatus.online,
     invalidPayload: ml.invalid,
   });
+
+  if (!deviceIdConfirmed) {
+    return <AddDevicePrompt pageTitle="Analitik ML" />;
+  }
 
   return (
     <div className="flex flex-col gap-4">

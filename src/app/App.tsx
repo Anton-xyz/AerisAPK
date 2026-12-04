@@ -6,11 +6,11 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 import { AppShell } from '@/app/AppShell';
 import { LiveDataProvider } from '@/app/LiveDataProvider';
 import { useAuthStore } from '@/data/authStore';
+import '@/data/deviceStore';
 import { useLiveStore } from '@/data/liveStore';
 import { usePreferencesStore } from '@/data/preferencesStore';
 import { Skeleton } from '@/design';
 import { COLORS } from '@/design/tokens';
-import { DeviceIdGate } from '@/features/auth/DeviceIdGate';
 import { LoginScreen } from '@/features/auth/LoginScreen';
 import { OverviewPage } from '@/features/overview/OverviewPage';
 
@@ -25,6 +25,7 @@ const LivePage = lazy(() => import('@/features/live/LivePage'));
 const CellsPage = lazy(() => import('@/features/cells/CellsPage'));
 const HealthPage = lazy(() => import('@/features/health/HealthPage'));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
+const DevicesPage = lazy(() => import('@/features/devices/DevicesPage'));
 const MlPage = lazy(() => import('@/features/health/MlPage'));
 const HistoryPage = lazy(() => import('@/features/history/HistoryPage'));
 
@@ -37,6 +38,7 @@ function AuthenticatedRoutes() {
           <Route path="/live" element={<LivePage />} />
           <Route path="/cells" element={<CellsPage />} />
           <Route path="/health" element={<HealthPage />} />
+          <Route path="/devices" element={<DevicesPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/ml" element={<MlPage />} />
           <Route path="/history" element={<HistoryPage />} />
@@ -51,11 +53,6 @@ function RootGate() {
   const initialized = useAuthStore((s) => s.initialized);
   const user = useAuthStore((s) => s.user);
   const dataSource = useLiveStore((s) => s.dataSource);
-  const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
-
-  if (!deviceIdConfirmed) {
-    return <DeviceIdGate />;
-  }
 
   if (dataSource === 'firebase' && !initialized) {
     return (

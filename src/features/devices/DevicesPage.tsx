@@ -1,0 +1,182 @@
+import { useState, type FormEvent } from 'react';
+import { Check, Cpu, Plus, Trash2 } from 'lucide-react';
+import { useDeviceStore } from '@/data/deviceStore';
+import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
+import { useLiveStore } from '@/data/liveStore';
+import { Button, EmptyState, Panel, StatusPill } from '@/design';
+
+export function DevicesPage() {
+  const devices = useDeviceStore((s) => s.devices);
+  const activeDeviceId = useDeviceStore((s) => s.activeDeviceId);
+  const addDevice = useDeviceStore((s) => s.addDevice);
+  const selectDevice = useDeviceStore((s) => s.selectDevice);
+  const removeDevice = useDeviceStore((s) => s.removeDevice);
+
+  const deviceOnline = useLiveStore((s) => s.deviceOnline);
+  const lastUpdate = useLiveStore((s) => s.lastUpdate);
+  const envTs = useLiveStore((s) => s.environment.data?.ts ?? null);
+  const nowMs = useNowMs();
+
+  const activeStatus = evaluateDeviceStatus({
+    connectionOnline: deviceOnline,
+    lastUpdateIso: lastUpdate,
+    fallbackTsIso: envTs,
+    nowMs,
+  });
+
+  const [draftId, setDraftId] = useState('');
+  const [draftLabel, setDraftLabel] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const handleAdd = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const cleaned = draftId.trim();
+    if (!cleaned) {
+      setError('Device ID wajib diisi.');
+      return;
+    }
+    setError(null);
+    addDevice(cleaned, draftLabel);
+    setDraftId('');
+    setDraftLabel('');
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <h1 className="text-20 font-semibold text-on-surface">Device</h1>
+
+      {/* Tambah Device (inline) */}
+      <Panel title="Tambah Device">
+        <form onSubmit={handleAdd} className="flex flex-col gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="text-11 text-on-surface-muted">Device ID</span>
+              <input
+                type="text"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                value={draftId}
+                onChange={(e) => {
+                  if (error) setError(null);
+                  setDraftId(e.target.value);
+                }}
+                placeholder="Contoh: B5ED20"
+                className="min-h-[48px] rounded-card bg-bg px-3.5 py-2.5 text-13 text-on-surface placeholder:text-on-surface-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-11 text-on-surface-muted">Nama / Label (opsional)</span>
+              <input
+                type="text"
+                value={draftLabel}
+                onChange={(e) => {
+                  setDraftLabel(e.target.value);
+                }}
+                placeholder="Contoh: Lab Utama"
+                className="min-h-[48px] rounded-card bg-bg px-3.5 py-2.5 text-13 text-on-surface placeholder:text-on-surface-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
+              />
+            </label>
+          </div>
+
+          {error ? (
+            <p className="text-11 text-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+
+          <Button type="submit" variant="primary" className="min-h-[48px] w-full sm:w-auto sm:self-start">
+            <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            <span>Tambah Device</span>
+          </Button>
+        </form>
+      </Panel>
+
+      {/* Daftar Device */}
+      <Panel title={`Daftar Device (${String(devices.length)})`}>
+        {devices.length === 0 ? (
+          <EmptyState
+            title="Belum ada device"
+            description="Tambahkan Device ID di atas untuk mulai memantau perangkat AERIS T2."
+          />
+        ) : (
+          <div className="flex flex-col gap-2.5">
+            {devices.map((dev) => {
+              const isActive = dev.id === activeDeviceId;
+              return (
+                <div
+                  key={dev.id}
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-card bg-bg px-3.5 py-3 ${
+                    isActive ? 'border border-nav-active-dot/60' : ''
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Cpu
+                      className={`h-5 w-5 shrink-0 ${
+                        isActive ? 'text-nav-active-dot' : 'text-on-surface-muted'
+                      }`}
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    <div className="flex flex-col min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-13 font-semibold text-on-surface">{dev.id}</span>
+                        {dev.label ? (
+                          <span className="text-12 text-on-surface-muted truncate">{dev.label}</span>
+                        ) : null}
+                      </div>
+                      <span className="text-11 text-on-surface-muted">
+                        {isActive
+                          ? activeStatus.online
+                            ? 'Dipilih · Tersambung'
+                            : 'Dipilih · Offline'
+                          : 'Tersimpan'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {isActive ? (
+                      <StatusPill
+                        status={activeStatus.online ? 'ok' : 'offline'}
+                        label={activeStatus.online ? 'Aktif' : 'Aktif (Offline)'}
+                      />
+                    ) : (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="min-h-[40px]"
+                        onClick={() => {
+                          selectDevice(dev.id);
+                        }}
+                      >
+                        <Check className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                        <span>Pilih</span>
+                      </Button>
+                    )}
+
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      aria-label={`Hapus device ${dev.id}`}
+                      className="min-h-[40px] text-error hover:text-error"
+                      onClick={() => {
+                        removeDevice(dev.id);
+                      }}
+                    >
+                      <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                      <span>Hapus</span>
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+export default DevicesPage;
