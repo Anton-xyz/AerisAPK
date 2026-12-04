@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Capacitor } from '@capacitor/core';
 import { App } from '@/app/App';
 import '@/index.css';
 
@@ -13,3 +14,14 @@ createRoot(rootElement).render(
     <App />
   </StrictMode>,
 );
+
+if (
+  import.meta.env.PROD &&
+  !Capacitor.isNativePlatform() &&
+  typeof navigator !== 'undefined' &&
+  'serviceWorker' in navigator
+) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+  });
+}

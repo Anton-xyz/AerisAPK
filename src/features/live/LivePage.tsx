@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { evaluateDeviceStatus, evaluateFreshness, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
-import type { CellData, Phase } from '@/data/schema';
+import type { CellData, Phase, PtcMode } from '@/data/schema';
 import { publishMqttCommand, type MqttCommand } from '@/data/sources/mqtt';
 import { useThrottledValue } from '@/data/useThrottledValue';
 import {
@@ -58,6 +58,46 @@ const COMMAND_BUTTONS: ReadonlyArray<{ cmd: MqttCommand; label: string }> = [
   { cmd: 'stop', label: 'Stop' },
   { cmd: 'reset', label: 'Reset' },
 ];
+
+type PtcCommand = Extract<MqttCommand, 'ptc_on' | 'ptc_off' | 'ptc_auto'>;
+
+const PTC_BUTTONS: ReadonlyArray<{
+  cmd: PtcCommand;
+  label: string;
+  feedback: string;
+}> = [
+  {
+    cmd: 'ptc_on',
+    label: 'PTC ON',
+    feedback: 'Perintah "ptc_on" terkirim. PTC Heater diaktifkan (proteksi cut-off ≥ 90 °C).',
+  },
+  {
+    cmd: 'ptc_off',
+    label: 'PTC OFF',
+    feedback: 'Perintah "ptc_off" terkirim. PTC Heater dimatikan.',
+  },
+  {
+    cmd: 'ptc_auto',
+    label: 'Mode Auto',
+    feedback: 'Perintah "ptc_auto" terkirim. PTC Heater kembali ke mode otomatis.',
+  },
+];
+
+function formatPtcModeBadge(mode: PtcMode | undefined): {
+  label: string;
+  classes: string;
+} {
+  switch (mode) {
+    case 'manual_on':
+      return { label: 'MANUAL ON', classes: 'bg-warning/10 text-warning' };
+    case 'manual_off':
+      return { label: 'MANUAL OFF', classes: 'bg-white/[0.06] text-on-surface-muted' };
+    case 'auto':
+      return { label: 'AUTO', classes: 'bg-info/10 text-info' };
+    default:
+      return { label: '—', classes: 'bg-white/[0.04] text-on-surface-muted' };
+  }
+}
 
 type RangeMinutes = 1 | 5 | 15;
 
@@ -126,6 +166,9 @@ export function LivePage() {
   const [cooldownUntilMs, setCooldownUntilMs] = useState<number>(() => readCooldownUntilMs());
   const [cmdFeedback, setCmdFeedback] = useState<string | null>(null);
   const [cmdError, setCmdError] = useState<string | null>(null);
+  const [sendingPtcCmd, setSendingPtcCmd] = useState<PtcCommand | null>(null);
+  const [ptcFeedback, setPtcFeedback] = useState<string | null>(null);
+  const [ptcError, setPtcError] = useState<string | null>(null);
 
   const dataSource = useLiveStore((s) => s.dataSource);
   const mqttClientConnected = useLiveStore((s) => s.mqttClientConnected);
@@ -616,6 +659,87 @@ export function LivePage() {
                   {cmdError ? (
                     <p className="text-11 text-error" role="alert">
                       {cmdError}
+                    </p>
+                  ) : null}
+                </div>
+              </Panel>
+            );
+          })()}
+
+          {/* Kontrol Manual PTC Heater */}
+          {(() => {
+            const ptcOn = systemSlot.data?.ptc_on ?? c1Slot.data?.heater_on;
+            const ptcMode = systemSlot.data?.ptc_mode;
+            const ptcPin = systemSlot.data?.ptc_pin ?? 7;
+            const modeBadge = formatPtcModeBadge(ptcMode);
+
+            return (
+              <Panel
+                title={`PTC Heater (Relay Ch 1 · GPIO ${String(ptcPin)})`}
+                rightSlot={
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`inline-flex items-center rounded-sm px-2 py-0.5 text-11 font-medium whitespace-nowrap ${modeBadge.classes}`}
+                    >
+                      {modeBadge.label}
+                    </span>
+                    <StatusPill
+                      status={ptcOn === true ? 'ok' : 'offline'}
+                      label={ptcOn === true ? 'ON' : ptcOn === false ? 'OFF' : '—'}
+                    />
+                  </div>
+                }
+              >
+                <div className="flex flex-col gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {PTC_BUTTONS.map(({ cmd, label, feedback }) => (
+                      <Button
+                        key={cmd}
+                        variant={cmd === 'ptc_on' ? 'primary' : 'secondary'}
+                        className="min-h-[48px]"
+                        disabled={
+                          dataSource !== 'mqtt' ||
+                          !mqttClientConnected ||
+                          sendingPtcCmd !== null
+                        }
+                        onClick={() => {
+                          if (sendingPtcCmd !== null) return;
+                          setSendingPtcCmd(cmd);
+                          setPtcFeedback(null);
+                          setPtcError(null);
+                          void publishMqttCommand(cmd)
+                            .then(() => {
+                              setPtcFeedback(feedback);
+                            })
+                            .catch((err: unknown) => {
+                              setPtcError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Gagal mengirim perintah PTC.',
+                              );
+                            })
+                            .finally(() => {
+                              setSendingPtcCmd(null);
+                            });
+                        }}
+                      >
+                        {sendingPtcCmd === cmd ? 'Mengirim...' : label}
+                      </Button>
+                    ))}
+                  </div>
+
+                  <p className="text-11 text-on-surface-muted">
+                    Proteksi suhu otomatis: PTC Heater tetap cut-off jika suhu sel ≥ 90 °C.
+                  </p>
+
+                  {ptcFeedback ? (
+                    <p className="text-11 text-success" role="status">
+                      {ptcFeedback}
+                    </p>
+                  ) : null}
+                  {ptcError ? (
+                    <p className="text-11 text-error" role="alert">
+                      {ptcError}
                     </p>
                   ) : null}
                 </div>

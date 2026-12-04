@@ -9,6 +9,7 @@ export interface ConnectionData {
   mqtt_connected: boolean;
   uptime_s: number;
   fw_version: string;
+  wifi_ssid?: string;
 }
 
 export interface EnvironmentData {
@@ -19,6 +20,7 @@ export interface EnvironmentData {
   dht_valid: boolean;
   cycle_count?: number;
   ts: string;
+  ts_source?: string;
   seq: number;
 }
 
@@ -30,6 +32,7 @@ export interface CellData {
   servo_open?: boolean;
   remaining_sec?: number;
   ts: string;
+  ts_source?: string;
   seq: number;
 }
 
@@ -41,12 +44,19 @@ export interface PressureData {
   pump_on?: boolean;
   valve_open?: boolean;
   ts: string;
+  ts_source?: string;
 }
+
+export type PtcMode = 'auto' | 'manual_on' | 'manual_off';
 
 export interface SystemData {
   phase_summary: Phase;
   blower_commanded: 'on' | 'off' | null;
   blower_measured: 'on' | 'off' | 'unknown';
+  ptc_on?: boolean;
+  ptc_mode?: PtcMode;
+  ptc_pin?: number;
+  wifi_ssid?: string;
 }
 
 export interface DiagnosticsData {
@@ -200,6 +210,13 @@ export function parseConnectionData(raw: unknown): ValidationResult<ConnectionDa
   ) {
     return { ok: false, error: 'field connection tidak valid' };
   }
+  const wifiSsid =
+    typeof raw['wifi_ssid'] === 'string' && raw['wifi_ssid'].trim().length > 0
+      ? raw['wifi_ssid']
+      : typeof raw['ssid'] === 'string' && raw['ssid'].trim().length > 0
+        ? raw['ssid']
+        : undefined;
+
   return {
     ok: true,
     data: {
@@ -208,6 +225,7 @@ export function parseConnectionData(raw: unknown): ValidationResult<ConnectionDa
       mqtt_connected: raw['mqtt_connected'],
       uptime_s: raw['uptime_s'],
       fw_version: raw['fw_version'],
+      ...(wifiSsid !== undefined ? { wifi_ssid: wifiSsid } : {}),
     },
   };
 }
@@ -235,6 +253,7 @@ export function parseEnvironmentData(raw: unknown): ValidationResult<Environment
   const seq = isFiniteNum(raw['seq']) ? raw['seq'] : Date.parse(ts);
 
   const cycleCount = isFiniteNum(raw['cycle_count']) ? raw['cycle_count'] : undefined;
+  const tsSource = typeof raw['ts_source'] === 'string' ? raw['ts_source'] : undefined;
 
   return {
     ok: true,
@@ -246,6 +265,7 @@ export function parseEnvironmentData(raw: unknown): ValidationResult<Environment
       dht_valid: dhtValid,
       ...(cycleCount !== undefined ? { cycle_count: cycleCount } : {}),
       ts,
+      ...(tsSource !== undefined ? { ts_source: tsSource } : {}),
       seq,
     },
   };
@@ -270,6 +290,7 @@ export function parseCellData(raw: unknown): ValidationResult<CellData> {
   const heaterOn = isBool(raw['heater_on']) ? raw['heater_on'] : undefined;
   const servoOpen = isBool(raw['servo_open']) ? raw['servo_open'] : undefined;
   const remainingSec = isFiniteNum(raw['remaining_sec']) ? raw['remaining_sec'] : undefined;
+  const tsSource = typeof raw['ts_source'] === 'string' ? raw['ts_source'] : undefined;
 
   return {
     ok: true,
@@ -281,6 +302,7 @@ export function parseCellData(raw: unknown): ValidationResult<CellData> {
       ...(servoOpen !== undefined ? { servo_open: servoOpen } : {}),
       ...(remainingSec !== undefined ? { remaining_sec: remainingSec } : {}),
       ts,
+      ...(tsSource !== undefined ? { ts_source: tsSource } : {}),
       seq,
     },
   };
@@ -337,6 +359,12 @@ export function parsePressureData(raw: unknown): ValidationResult<PressureData> 
   };
 }
 
+const PTC_MODES: ReadonlySet<string> = new Set<PtcMode>(['auto', 'manual_on', 'manual_off']);
+
+function isPtcMode(v: unknown): v is PtcMode {
+  return typeof v === 'string' && PTC_MODES.has(v);
+}
+
 export function parseSystemData(raw: unknown): ValidationResult<SystemData> {
   if (!isRecord(raw)) return { ok: false, error: 'system bukan objek' };
   const cmd = raw['blower_commanded'];
@@ -349,12 +377,26 @@ export function parseSystemData(raw: unknown): ValidationResult<SystemData> {
   ) {
     return { ok: false, error: 'field system tidak valid' };
   }
+  const ptcOn = isBool(raw['ptc_on']) ? raw['ptc_on'] : undefined;
+  const ptcMode = isPtcMode(raw['ptc_mode']) ? raw['ptc_mode'] : undefined;
+  const ptcPin = isFiniteNum(raw['ptc_pin']) ? raw['ptc_pin'] : undefined;
+  const wifiSsid =
+    typeof raw['wifi_ssid'] === 'string' && raw['wifi_ssid'].trim().length > 0
+      ? raw['wifi_ssid']
+      : typeof raw['ssid'] === 'string' && raw['ssid'].trim().length > 0
+        ? raw['ssid']
+        : undefined;
+
   return {
     ok: true,
     data: {
       phase_summary: phaseSummary,
       blower_commanded: cmd,
       blower_measured: meas,
+      ...(ptcOn !== undefined ? { ptc_on: ptcOn } : {}),
+      ...(ptcMode !== undefined ? { ptc_mode: ptcMode } : {}),
+      ...(ptcPin !== undefined ? { ptc_pin: ptcPin } : {}),
+      ...(wifiSsid !== undefined ? { wifi_ssid: wifiSsid } : {}),
     },
   };
 }

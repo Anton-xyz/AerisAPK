@@ -1,212 +1,190 @@
-# Kontrak MQTT — AERIS T2
+# Kontrak MQTT AERIS T2
 
-Dokumen ini menjadi acuan resmi untuk firmware ESP32-S3, bridge Node-RED, skrip uji, dan aplikasi AERIS T2 Monitor.
+Firmware acuan: `t2-2.3.0-setup-ap`
+Perangkat: ID `B5ED20`
+Broker: EMQX Cloud, TLS port `8883`, verifikasi sertifikat CA wajib.
 
-- **Broker WebSocket (Aplikasi)**: `wss://w57dcd11.ala.asia-southeast1.emqxsl.com:8084/mqtt`
-- **Broker MQTT over TLS (ESP32)**: `w57dcd11.ala.asia-southeast1.emqxsl.com:8883` (disarankan kredensial khusus publish-only untuk ESP32)
-- **Prefix Topic**: `aeris/{device_id}/` (contoh `aeris/aeris_t2_001/`)
-- **Aturan Aplikasi**: Aplikasi **hanya subscribe** `aeris/{device_id}/#` dan dilarang keras melakukan publish.
-- **Syarat Waktu (NTP/UTC)**: Semua field `ts` wajib berformat ISO 8601 UTC (contoh `2026-11-28T08:00:00.000Z`). ESP32 wajib sinkronisasi NTP sebelum mengirim telemetri; sampel tanpa `ts` valid akan ditolak.
-
----
-
-## Daftar Topic & QoS
-
-| Topic                              | Store Node    | QoS | Retain | Keterangan                                        |
-| ---------------------------------- | ------------- | --: | ------ | ------------------------------------------------- |
-| `aeris/{id}/status`                | `connection`  |   1 | Ya     | Status online, RSSI, uptime, firmware + LWT       |
-| `aeris/{id}/telemetry/environment` | `environment` |   0 | Tidak  | CO₂, suhu lingkungan, RH, `ts`, `seq`             |
-| `aeris/{id}/telemetry/cell_01`     | `cell_01`     |   0 | Tidak  | Suhu, fase, status sensor Cell_01, `ts`, `seq`    |
-| `aeris/{id}/telemetry/cell_02`     | `cell_02`     |   0 | Tidak  | Suhu, fase, status sensor Cell_02, `ts`, `seq`    |
-| `aeris/{id}/telemetry/pressure`    | `pressure`    |   1 | Ya     | Tekanan & status (`not_installed` jika belum ada) |
-| `aeris/{id}/system`                | `system`      |   1 | Ya     | Ringkasan fase & status blower commanded/measured |
-| `aeris/{id}/diagnostics`           | `diagnostics` |   1 | Ya     | Daftar error aktif & timestamp error terakhir     |
-| `aeris/{id}/ml`                    | `ml`          |   0 | Tidak  | Output analitik ML (opsional)                     |
+Dokumen ini mengikuti kode firmware. Jika kode berubah, dokumen ini ikut diperbarui.
+Untuk setup WiFi lewat hotspot, lihat `docs/kontrak-setup-http.md`. Setup itu tidak memakai MQTT.
 
 ---
 
-## Aturan Last Will and Testament (LWT)
+## 1. Ringkasan topik
 
-Saat ESP32-S3 (atau publisher) terhubung ke broker, wajib memasang LWT pada:
+| Topik | Arah | Retained | Isi | Frekuensi |
+|---|---|---|---|---|
+| `aeris/B5ED20/status` | alat → broker | ya | status online, WiFi, firmware | tiap 15 siklus telemetri, dan saat MQTT tersambung |
+| `aeris/B5ED20/telemetry/environment` | alat → broker | tidak | CO₂, suhu, kelembapan | tiap 2 detik |
+| `aeris/B5ED20/telemetry/cell_01` | alat → broker | tidak | suhu sel, fase, status PTC | tiap 2 detik |
+| `aeris/B5ED20/telemetry/cell_02` | alat → broker | tidak | suhu sel, fase, status pemanas 2 | tiap 2 detik |
+| `aeris/B5ED20/telemetry/pressure` | alat → broker | ya | placeholder tekanan (belum terpasang) | tiap 2 detik |
+| `aeris/B5ED20/system` | alat → broker | ya | status aktuator dan mode | tiap 15 siklus telemetri, saat perintah diterima, dan saat siklus berganti |
+| `aeris/B5ED20/diagnostics` | alat → broker | ya | daftar error sensor | tiap 15 siklus telemetri, saat perintah diterima, dan saat siklus berganti |
+| `aeris/B5ED20/command` | website → alat | tidak | perintah teks | sesuai kebutuhan |
 
-- **Topic**: `aeris/{id}/status`
-- **Payload**: `{"online":false}`
-- **QoS**: `1`, **Retain**: `true`
-
-Jika perangkat mati mendadak atau koneksi terputus melebihi keepalive broker, broker otomatis mem-publish `{"online":false}` ke `aeris/{id}/status`.
+Status offline: alat mengatur Last Will pada topik `status` dengan payload `{"online":false}`, retained, QoS 1. Broker menerbitkannya jika koneksi alat putus tanpa pesan `disconnect`.
 
 ---
 
-## Contoh Payload JSON
+## 2. Format umum
 
-### `aeris/{id}/status` (QoS 1, retained)
+- Semua payload adalah JSON.
+- Field waktu `ts` berformat ISO 8601 UTC dengan milidetik, contoh `2026-12-04T03:15:22.481Z`.
+- Telemetri hanya dikirim jika waktu sudah valid dari NTP. Tanpa waktu valid, alat tidak mengirim telemetri (tidak ada timestamp palsu).
+- `seq` naik 1 setiap siklus telemetri, mulai dari 0. `seq` di-reset ke 0 oleh perintah `reset` atau `start`.
+- Semua publish memakai QoS 0, kecuali Last Will dan langganan yang memakai QoS 1.
+
+---
+
+## 3. Topik status
+
+Topik: `aeris/B5ED20/status`, retained.
+
+| Field | Tipe | Keterangan |
+|---|---|---|
+| `online` | bool | `true` saat terhubung |
+| `wifi_rssi_dbm` | int | kekuatan sinyal WiFi |
+| `wifi_ssid` | string | nama WiFi yang sedang tersambung |
+| `mqtt_connected` | bool | selalu `true` saat dikirim |
+| `uptime_s` | int | detik sejak boot |
+| `fw_version` | string | versi firmware, contoh `t2-2.3.0-setup-ap` |
+
+Contoh:
 
 ```json
-{
-  "online": true,
-  "wifi_rssi_dbm": -58,
-  "mqtt_connected": true,
-  "uptime_s": 3620,
-  "fw_version": "t2-1.0.0"
-}
+{"online":true,"wifi_rssi_dbm":-58,"wifi_ssid":"Rumah-Wifi","mqtt_connected":true,"uptime_s":5421,"fw_version":"t2-2.3.0-setup-ap"}
 ```
 
-LWT saat terputus mendadak:
+Payload Last Will (saat putus):
 
 ```json
-{ "online": false }
-```
-
-### `aeris/{id}/telemetry/environment` (QoS 0)
-
-```json
-{
-  "co2_ppm": 584,
-  "temperature_c": 27.8,
-  "humidity_rh": 61.2,
-  "co2_valid": true,
-  "dht_valid": true,
-  "ts": "2026-11-28T08:00:00.000Z",
-  "seq": 142
-}
-```
-
-### `aeris/{id}/telemetry/cell_01` & `cell_02` (QoS 0)
-
-```json
-{
-  "temperature_c": 34.6,
-  "phase": "capture",
-  "sensor_status": "valid",
-  "ts": "2026-11-28T08:00:00.000Z",
-  "seq": 142
-}
-```
-
-Nilai `phase`: `"unknown" | "idle" | "capture" | "isolation" | "regeneration" | "harvest" | "fault"`.  
-Nilai `sensor_status`: `"valid" | "invalid" | "disconnected" | "not_installed"`.
-
-### `aeris/{id}/telemetry/pressure` (QoS 1, retained)
-
-```json
-{
-  "pressure_kpa": null,
-  "measurement_type": "gauge",
-  "sensor_status": "not_installed",
-  "ts": "2026-11-28T08:00:00.000Z"
-}
-```
-
-### `aeris/{id}/system` (QoS 1, retained)
-
-```json
-{
-  "phase_summary": "capture",
-  "blower_commanded": "on",
-  "blower_measured": "unknown"
-}
-```
-
-### `aeris/{id}/diagnostics` (QoS 1, retained)
-
-```json
-{
-  "errors": [],
-  "last_error_ts": null
-}
-```
-
-### `aeris/{id}/ml` (QoS 0)
-
-```json
-{
-  "model_name": "aeris_iforest_t2",
-  "model_version": "0.2.0",
-  "anomaly_score": 0.11,
-  "prediction_label": "normal",
-  "confidence": 0.91,
-  "data_quality": "good",
-  "ts": "2026-11-28T08:00:00.000Z"
-}
+{"online":false}
 ```
 
 ---
 
-## Panduan Manual EMQX Cloud Console (Rule Engine → Firestore History)
+## 4. Topik telemetri
 
-Konfigurasi aktif di **EMQX Cloud Serverless** (`w57dcd11.ala.asia-southeast1.emqxsl.com`, deployment `aeris-t2-mqtt`) untuk menulis histori stream `environment` perangkat `B5ED20` ke Cloud Firestore di background tanpa melalui aplikasi:
+### 4.1 `telemetry/environment`
 
-- **Rule ID**: `r-w57dcd11-e03ad0`
-- **Topik**: `aeris/B5ED20/telemetry/environment`
-- **Action**: HTTP Server `a-w57dcd11-3625e0` (via connector `c-w57dcd11-dd4c0a`)
+| Field | Tipe | Keterangan |
+|---|---|---|
+| `co2_ppm` | int | konsentrasi CO₂ dari MH-Z19 |
+| `temperature_c` | float | suhu lingkungan dari DHT22, dibulatkan 1 desimal |
+| `humidity_rh` | float | kelembapan dari DHT22, dibulatkan 1 desimal |
+| `co2_valid` | bool | `false` jika pembacaan CO₂ di luar 1 sampai 4999 ppm |
+| `dht_valid` | bool | `false` jika DHT22 gagal dibaca |
+| `ts` | string | waktu pengukuran |
+| `seq` | int | nomor urut telemetri |
 
-1. **Buka Dashboard EMQX Cloud** → menu **Data Integration / Integration → Rules** (`r-w57dcd11-e03ad0`).
-2. **SQL Rule (Sumber Kebenaran)** dengan filter frekuensi `mod(payload.seq, 150) = 0`:
-   ```sql
-   SELECT
-     'B5ED20' AS device_id,
-     coalesce(payload.ts, now_rfc3339('second')) AS ts,
-     coalesce(payload.co2_ppm, 0) AS co2_ppm,
-     coalesce(payload.temperature_c, 0) AS temperature_c,
-     coalesce(payload.humidity_rh, 0) AS humidity_rh,
-     coalesce(payload.co2_valid, false) AS co2_valid,
-     coalesce(payload.dht_valid, false) AS dht_valid,
-     unix_ts_to_rfc3339(timestamp + 2592000000, 'millisecond') AS expireAt
-   FROM
-     "aeris/B5ED20/telemetry/environment"
-   WHERE
-     mod(payload.seq, 150) = 0
-   ```
-   - **Penjelasan `expireAt`**: Nilai `expireAt` dihitung langsung di rule (`timestamp + 2592000000` ms = **30 hari** dari waktu pesan diterima broker) dan diformat dengan `unix_ts_to_rfc3339(..., 'millisecond')` agar sesuai dengan `timestampValue` Firestore REST API serta memenuhi batas `firestore.rules` (maksimal 366 hari ke depan).
-   - **Penjelasan Filter `150`**: Angka `150` berarti **1 tulisan setiap 150 pesan**. Dengan interval publish ESP32 tiap **2 detik**, laju tulis menjadi **1 dokumen per 5 menit** (300 detik). Jika interval publish ESP32 berbeda, hitung ulang pembagi modulo dengan rumus:
-     `N = 300 / interval_detik` (contoh: interval 5 detik → `N = 60`, interval 10 detik → `N = 30`).
+### 4.2 `telemetry/cell_01`
 
-3. **Action → HTTP Server (`a-w57dcd11-3625e0`)**:
-   - **Method**: `POST`
-   - **URL**:
-     `https://firestore.googleapis.com/v1/projects/aeris-id/databases/(default)/documents/devices/B5ED20/telemetry`
-   - **Headers**: `Content-Type: application/json`
-   - **Body Template** (format Firestore REST API `fields`, 8 field):
-     ```json
-     {
-       "fields": {
-         "device_id": { "stringValue": "${device_id}" },
-         "ts": { "stringValue": "${ts}" },
-         "expireAt": { "timestampValue": "${expireAt}" },
-         "co2_ppm": { "doubleValue": ${co2_ppm} },
-         "temperature_c": { "doubleValue": ${temperature_c} },
-         "humidity_rh": { "doubleValue": ${humidity_rh} },
-         "co2_valid": { "booleanValue": ${co2_valid} },
-         "dht_valid": { "booleanValue": ${dht_valid} }
-       }
-     }
-     ```
+| Field | Tipe | Keterangan |
+|---|---|---|
+| `temperature_c` | float | suhu sel dari DS18B20 |
+| `phase` | string | `capture`, `regeneration`, `harvest`, atau `idle` |
+| `sensor_status` | string | `valid` atau `disconnected` |
+| `heater_on` | bool | status relay PTC |
+| `servo_open` | bool | status katup |
+| `pump_on` | bool | status pompa gasbag |
+| `ts` | string | waktu |
+| `seq` | int | nomor urut |
 
-4. **Estimasi Kuota Tulis Harian (Firestore Spark — Batas 20.000/hari)**:
+### 4.3 `telemetry/cell_02`
 
-   | Skenario Publish | Pesan / Hari | Tulisan / Hari (Setelah Filter) | Persentase dari 20.000 |
-   | --- | ---: | ---: | ---: |
-   | Tiap 2 detik (tanpa filter) | 43.200 | 43.200 | 216,00% (melebihi kuota) |
-   | Tiap 2 detik (`mod(..., 150) = 0`, tiap 5 menit) | 43.200 | 288 | 1,44% |
-   | Tiap 5 detik (`mod(..., 60) = 0`, tiap 5 menit) | 17.280 | 288 | 1,44% |
-   | Tiap 10 detik (`mod(..., 30) = 0`, tiap 5 menit) | 8.640 | 288 | 1,44% |
+Field sama dengan `cell_01`, kecuali `heater_on`. Field ini mengikuti relay cadangan (`heater2On`), yang saat ini selalu `false`.
+
+### 4.4 `telemetry/pressure`
+
+Placeholder. Sensor belum terpasang.
+
+```json
+{"pressure_kpa":null,"measurement_type":"gauge","sensor_status":"not_installed","ts":"..."}
+```
 
 ---
 
-## Cara Verifikasi
+## 5. Topik system
 
-1. Jalankan skrip uji MQTT dari terminal:
-   ```bash
-   npx tsx scripts/push-test-mqtt.ts --stop-after 5
-   ```
-   *(Catatan: `push-test-mqtt.ts` mengirim mulai `seq = 1` tiap 2 detik. Selama 5 detik, `Matched` akan naik untuk setiap pesan `environment`, sedangkan `Passed` dan `Action Success` hanya naik pada pesan dengan `seq` yang lolos `mod(payload.seq, 150) = 0` — misal `seq = 0`, `150`, `300`.)*
-2. Cek **Rule Statistics** di EMQX Cloud Console pada rule `r-w57dcd11-e03ad0`: angka **Matched**, **Passed**, dan **Action Success** harus naik sesuai jumlah pesan yang lolos filter.
-3. Cek **Firebase Console → Firestore Database → Data → `devices/B5ED20/telemetry`**: dokumen baru dengan ID acak muncul membawa ke-8 field termasuk `expireAt` (30 hari ke depan).
+Topik: `aeris/B5ED20/system`, retained.
+
+| Field | Tipe | Keterangan |
+|---|---|---|
+| `phase_summary` | string | fase siklus saat ini |
+| `blower_commanded` | string | `on` atau `off`, sesuai perintah |
+| `blower_measured` | string | `full_power` atau `off`. Saat ini diisi dari status perintah, belum dari sensor. |
+| `fan_mode` | string | `auto`, `manual_on`, atau `manual_off` |
+| `ptc_on` | bool | status relay PTC |
+| `ptc_mode` | string | `auto`, `manual_on`, atau `manual_off` |
+| `ptc_target_c` | float | batas suhu PTC, saat ini `110.0` |
+| `pump_on` | bool | status pompa |
+| `pump_mode` | string | mode pompa |
+| `servo_open` | bool | status katup |
+| `servo_angle` | int | sudut servo saat ini (45 terbuka, 135 tertutup) |
+| `servo_mode` | string | mode servo |
 
 ---
 
-## Batas dan Risiko
+## 6. Topik diagnostics
 
-- **Tulis tanpa login di `firestore.rules`**: Rules mengizinkan `create, update` pada `devices/B5ED20/telemetry` tanpa Firebase Auth karena EMQX HTTP Sink tidak login sebagai user. Perlindungan hanya berasal dari validasi isi dokumen (`device_id == 'B5ED20'`, format `ts`, rentang `expireAt <= +366 hari`, tipe & kelengkapan field wajib, maksimal 16 field).
-- **Retensi tombol "Bersihkan Data Lama"**: Tombol ini di halaman Riwayat hanya menghapus dokumen yang `expireAt`-nya sudah lewat (`expireAt <= Timestamp.now()`), sehingga dokumen dari rule dengan retensi 30 hari tidak akan terhapus sampai masa retensinya habis.
-- **Dokumen lama tanpa `expireAt`**: Dokumen yang ditulis sebelum field `expireAt` ditambahkan (jika ada) tidak akan ikut terhapus oleh tombol **"Bersihkan Data Lama"** karena tidak memiliki field `expireAt` untuk dibandingkan.
+Topik: `aeris/B5ED20/diagnostics`, retained.
+
+| Field | Tipe | Keterangan |
+|---|---|---|
+| `errors` | array string | daftar error aktif |
+| `last_error_ts` | string atau `null` | waktu error terakhir, `null` jika tidak ada error |
+
+Nilai yang mungkin di `errors`:
+
+| Nilai | Arti |
+|---|---|
+| `mhz19_read_invalid` | pembacaan CO₂ tidak valid |
+| `dht22_read_invalid` | pembacaan DHT22 gagal |
+| `ds18b20_disconnected` | sensor suhu sel tidak terbaca |
+| `ptc_max_110c_limit_reached` | suhu sel mencapai batas 110 °C |
+
+---
+
+## 7. Topik command
+
+Topik: `aeris/B5ED20/command`. Website dan alat mencocokkan teks persis setelah dipangkas dan diubah ke huruf kecil. Payload bukan JSON, cukup teks biasa.
+
+| Perintah | Efek |
+|---|---|
+| `ptc_on` / `ptc_off` / `ptc_auto` | Mode PTC |
+| `fan_on` / `fan_off` / `fan_auto` (alias `blower_*`) | Mode blower |
+| `pump_on` / `pump_off` / `pump_auto` (alias `gasbag_*`) | Mode pompa |
+| `servo_open` / `servo_close` / `servo_auto` | Mode katup |
+| `next` | Pindah ke fase berikutnya, semua mode dikembalikan ke auto |
+| `cycle1` | Masuk fase capture |
+| `cycle2a` (alias `heat`) | Masuk fase regeneration |
+| `cycle2b` (alias `gasbag`) | Masuk fase harvest |
+| `reset` (alias `start`) | `seq` di-reset ke 0, masuk fase capture |
+| `stop` | Standby: pemanas dan pompa mati, blower mati, katup terbuka |
+| `wifi_change` | Buka hotspot setup untuk ganti WiFi. WiFi lama tetap tersambung sampai WiFi baru berhasil. Lihat `docs/kontrak-setup-http.md`. |
+
+Perintah yang tidak dikenal hanya dicatat di Serial Monitor dan tidak mengubah apa pun.
+
+Aturan mode manual: mode `manual_on` atau `manual_off` tetap berlaku sampai diubah kembali ke `auto`. Perintah siklus (`next`, `cycle*`, `reset`, `stop`) mengembalikan mode terkait ke `auto`, kecuali `stop`.
+
+---
+
+## 8. Pengaman yang berlaku di alat
+
+- Batas PTC 110 °C: pemanas mati saat suhu sel mencapai 110 °C dan hidup lagi di bawah 108,5 °C.
+- Jika sensor sel tidak terbaca setelah 5 detik, pemanas dan pemanas 2 mati.
+- Pengaman ini berjalan di firmware. Pengaman perangkat keras terpisah dari ESP32 belum ada (lihat catatan).
+
+---
+
+## 9. Catatan dan hal yang belum selesai
+
+- **Batas suhu PTC:** firmware memakai 110 °C. Teks di aplikasi masih menyebut 90 °C. Samakan sebelum rilis.
+- **Pengaman perangkat keras:** belum ada thermal cut-off di luar ESP32. Rencana ini masih terbuka.
+- **Default saat boot:** PTC belum dipaksa mati saat boot. Status awal sama dengan mode auto.
+- **`cell_02.heater_on`:** selalu `false`. Jika relay cadangan belum dipakai, field ini sebaiknya dihapus dari kontrak.
+- **Tekanan:** topik `pressure` masih placeholder.
+- **ACL broker:**
+  - `aeris-t2-esp32`: publish `aeris/B5ED20/#`, subscribe `aeris/B5ED20/command`.
+  - `aeris-t2-web`: publish `aeris/B5ED20/command`, subscribe `aeris/B5ED20/#`.
+- **Kredensial:** password MQTT tidak boleh masuk repositori. Simpan di `.env` yang diabaikan git dan di konstanta firmware lokal.

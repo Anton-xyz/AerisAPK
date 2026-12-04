@@ -20,6 +20,7 @@ import {
   WidgetCard,
   type TabItem,
 } from '@/design';
+import { WifiNetworkCard } from '@/features/settings/WifiNetworkCard';
 import {
   CHART_CELL_TEMP_SERIES,
   CHART_CO2_SERIES,
@@ -42,6 +43,53 @@ const DEMO_TABS: ReadonlyArray<TabItem<DemoTab>> = [
   },
   { id: 'states', label: 'Keadaan', icon: <Layers className="h-3.5 w-3.5" strokeWidth={1.5} /> },
   { id: 'charts', label: 'Grafik uPlot', icon: <Cpu className="h-3.5 w-3.5" strokeWidth={1.5} /> },
+];
+
+const WIFI_PROVISIONING_FIXTURES: ReadonlyArray<{
+  id: string;
+  title: string;
+  activeSsid: string | null;
+  isOnline: boolean;
+  confirmOpen: boolean;
+  changeRequested: boolean;
+  reconnectedMessage: string | null;
+}> = [
+  {
+    id: 'online',
+    title: 'Online (Tersambung)',
+    activeSsid: 'Lab_AERIS',
+    isOnline: true,
+    confirmOpen: false,
+    changeRequested: false,
+    reconnectedMessage: null,
+  },
+  {
+    id: 'confirm_change',
+    title: 'Dialog Konfirmasi Ganti WiFi',
+    activeSsid: 'Lab_AERIS',
+    isOnline: true,
+    confirmOpen: true,
+    changeRequested: false,
+    reconnectedMessage: null,
+  },
+  {
+    id: 'offline',
+    title: 'Offline (Setup Hotspot)',
+    activeSsid: null,
+    isOnline: false,
+    confirmOpen: false,
+    changeRequested: false,
+    reconnectedMessage: null,
+  },
+  {
+    id: 'reconnected',
+    title: 'Tersambung Kembali',
+    activeSsid: 'AERIS_Guest',
+    isOnline: true,
+    confirmOpen: false,
+    changeRequested: false,
+    reconnectedMessage: 'Alat sudah tersambung ke WiFi.',
+  },
 ];
 
 export default function DevUiPage() {
@@ -251,6 +299,32 @@ export default function DevUiPage() {
             </div>
           </Panel>
         </div>
+
+        {/* Jaringan WiFi (Hotspot Setup) — Fixture State */}
+        <Panel title="Jaringan WiFi (Hotspot Setup) — Fixture State">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {WIFI_PROVISIONING_FIXTURES.map((fx) => (
+              <div key={fx.id} data-wifi-fixture={fx.id} className="flex flex-col gap-2">
+                <span className="text-11 uppercase tracking-[0.08em] text-nav-active-label">
+                  {fx.title}
+                </span>
+                <WifiNetworkCard
+                  activeSsid={fx.activeSsid}
+                  isOnline={fx.isOnline}
+                  mqttReady
+                  confirmOpen={fx.confirmOpen}
+                  sendingChange={false}
+                  changeRequested={fx.changeRequested}
+                  reconnectedMessage={fx.reconnectedMessage}
+                  errorMessage={null}
+                  onRequestChangeWifi={() => undefined}
+                  onConfirmChangeWifi={() => undefined}
+                  onCancelChangeWifi={() => undefined}
+                />
+              </div>
+            ))}
+          </div>
+        </Panel>
       </main>
     </div>
   );

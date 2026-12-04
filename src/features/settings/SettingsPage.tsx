@@ -1,12 +1,16 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Cpu, ExternalLink, History, LogOut } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '@/data/authStore';
+import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
 import { usePreferencesStore } from '@/data/preferencesStore';
+import { publishMqttCommand } from '@/data/sources/mqtt';
 import type { DataSourceKind } from '@/data/sources/types';
 import { Button, Panel, StatusPill } from '@/design';
 import { FRESHNESS_THRESHOLDS_MS } from '@/design/tokens';
+import { WifiNetworkCard } from '@/features/settings/WifiNetworkCard';
+import { didDeviceReconnect } from '@/features/settings/wifiProvisioning';
 
 const APP_VERSION = '0.1.0';
 
@@ -19,8 +23,60 @@ const SOURCE_OPTIONS: ReadonlyArray<{ id: DataSourceKind; label: string }> = [
 export function SettingsPage() {
   const deviceId = useLiveStore((s) => s.deviceId);
   const dataSource = useLiveStore((s) => s.dataSource);
+  const mqttClientConnected = useLiveStore((s) => s.mqttClientConnected);
+  const deviceOnline = useLiveStore((s) => s.deviceOnline);
+  const lastUpdate = useLiveStore((s) => s.lastUpdate);
+  const envTs = useLiveStore((s) => s.environment.data?.ts ?? null);
+  const connectionSlot = useLiveStore((s) => s.connection);
+  const systemSlot = useLiveStore((s) => s.system);
   const setDeviceId = useLiveStore((s) => s.setDeviceId);
   const setDataSource = useLiveStore((s) => s.setDataSource);
+
+  const nowMs = useNowMs();
+  const devStatus = evaluateDeviceStatus({
+    connectionOnline: deviceOnline,
+    lastUpdateIso: lastUpdate,
+    fallbackTsIso: envTs,
+    nowMs,
+  });
+  const isDeviceOnline = devStatus.online;
+  const activeSsid =
+    connectionSlot.data?.wifi_ssid ?? systemSlot.data?.wifi_ssid ?? null;
+
+  const [confirmWifiOpen, setConfirmWifiOpen] = useState(false);
+  const [sendingWifiChange, setSendingWifiChange] = useState(false);
+  const [wifiChangeRequested, setWifiChangeRequested] = useState(false);
+  const [wifiError, setWifiError] = useState<string | null>(null);
+  const [reconnectedMessage, setReconnectedMessage] = useState<string | null>(null);
+  const prevOnlineRef = useRef<boolean | null>(null);
+
+  useEffect(() => {
+    if (didDeviceReconnect(prevOnlineRef.current, isDeviceOnline)) {
+      setReconnectedMessage('Alat sudah tersambung ke WiFi.');
+      setWifiChangeRequested(false);
+      setWifiError(null);
+    } else if (!isDeviceOnline) {
+      setReconnectedMessage(null);
+    }
+    prevOnlineRef.current = isDeviceOnline;
+  }, [isDeviceOnline]);
+
+  const handleConfirmChangeWifi = async () => {
+    setSendingWifiChange(true);
+    setWifiError(null);
+    try {
+      await publishMqttCommand('wifi_change');
+      setConfirmWifiOpen(false);
+      setWifiChangeRequested(true);
+      setReconnectedMessage(null);
+    } catch (err) {
+      setWifiError(
+        err instanceof Error ? err.message : 'Gagal mengirim perintah ganti WiFi.',
+      );
+    } finally {
+      setSendingWifiChange(false);
+    }
+  };
 
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
@@ -41,6 +97,28 @@ export function SettingsPage() {
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-20 font-semibold text-on-surface">Pengaturan</h1>
+
+      {/* Jaringan WiFi (Hotspot Setup & Status MQTT) */}
+      <WifiNetworkCard
+        activeSsid={activeSsid}
+        isOnline={isDeviceOnline}
+        mqttReady={dataSource === 'mqtt' && mqttClientConnected}
+        confirmOpen={confirmWifiOpen}
+        sendingChange={sendingWifiChange}
+        changeRequested={wifiChangeRequested}
+        reconnectedMessage={reconnectedMessage}
+        errorMessage={wifiError}
+        onRequestChangeWifi={() => {
+          setWifiError(null);
+          setConfirmWifiOpen(true);
+        }}
+        onConfirmChangeWifi={() => {
+          void handleConfirmChangeWifi();
+        }}
+        onCancelChangeWifi={() => {
+          setConfirmWifiOpen(false);
+        }}
+      />
 
       {/* Sumber Data Live */}
       <Panel title="Sumber Data Live">

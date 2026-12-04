@@ -4,7 +4,15 @@ import type { DataSourceAdapter } from '@/data/sources/types';
 
 const DEFAULT_MQTT_URL = 'wss://w57dcd11.ala.asia-southeast1.emqxsl.com:8084/mqtt';
 
-export type MqttCommand = 'start' | 'stop' | 'next' | 'reset';
+export type MqttCommand =
+  | 'start'
+  | 'stop'
+  | 'next'
+  | 'reset'
+  | 'ptc_on'
+  | 'ptc_off'
+  | 'ptc_auto'
+  | 'wifi_change';
 
 let activeClient: MqttClient | null = null;
 let activeDeviceId = '';
