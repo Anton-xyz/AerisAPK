@@ -10,6 +10,7 @@ import { publishMqttCommand } from '@/data/sources/mqtt';
 import type { DataSourceKind } from '@/data/sources/types';
 import { Button, Panel, StatusPill } from '@/design';
 import { FRESHNESS_THRESHOLDS_MS } from '@/design/tokens';
+import { BackfillSettingsCard } from '@/features/backfill/BackfillStatus';
 import { WifiNetworkCard } from '@/features/settings/WifiNetworkCard';
 import { didDeviceReconnect } from '@/features/settings/wifiProvisioning';
 
@@ -120,6 +121,9 @@ export function SettingsPage() {
           setConfirmWifiOpen(false);
         }}
       />
+
+      {/* Sinkronisasi Data Offline (Backfill) */}
+      <BackfillSettingsCard />
 
       {/* Sumber Data Live */}
       <Panel title="Sumber Data Live">

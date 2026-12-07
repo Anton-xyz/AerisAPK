@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { useAuthStore } from '@/data/authStore';
+import { useBackfillStore } from '@/data/backfillStore';
 import { firebaseServices } from '@/data/firebase';
 import { setFreshnessClockPaused } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
@@ -17,11 +18,33 @@ export function LiveDataProvider({ children }: LiveDataProviderProps) {
   const dataSource = useLiveStore((s) => s.dataSource);
   const deviceId = useLiveStore((s) => s.deviceId);
   const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
+  const deviceOnline = useLiveStore((s) => s.deviceOnline);
   const retryNonce = useLiveStore((s) => s.retryNonce);
   const user = useAuthStore((s) => s.user);
+  const wasOfflineRef = useRef<boolean>(false);
   const [appActive, setAppActive] = useState<boolean>(() =>
     typeof document !== 'undefined' ? document.visibilityState !== 'hidden' : true,
   );
+
+  // Reset sesi backfill saat device atau sumber data berubah
+  useEffect(() => {
+    wasOfflineRef.current = false;
+    useBackfillStore.getState().resetSession();
+  }, [dataSource, deviceId]);
+
+  // Deteksi transisi MQTT offline -> online untuk pemberitahuan menunggu backfill
+  useEffect(() => {
+    if (dataSource !== 'mqtt' || !deviceIdConfirmed) {
+      wasOfflineRef.current = false;
+      return;
+    }
+    if (deviceOnline === false) {
+      wasOfflineRef.current = true;
+    } else if (deviceOnline === true && wasOfflineRef.current) {
+      wasOfflineRef.current = false;
+      useBackfillStore.getState().notifyDeviceReconnected();
+    }
+  }, [dataSource, deviceIdConfirmed, deviceOnline]);
 
   // Internet HP status
   useEffect(() => {

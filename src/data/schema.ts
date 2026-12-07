@@ -112,6 +112,24 @@ export interface DeviceMlResultDoc extends MlData {
   id: string;
 }
 
+export interface BackfillData {
+  ts: string | null;
+  device_id: string;
+  uptime_s: number;
+  seq: number;
+  co2_ppm: number | null;
+  temperature_c: number | null;
+  humidity_rh: number | null;
+  co2_valid: boolean;
+  dht_valid: boolean;
+  cell_temp_c: number | null;
+  cell_valid: boolean;
+  heater_on: boolean;
+  pump_on: boolean;
+  servo_open: boolean;
+  backfill: true;
+}
+
 export type ValidationResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
 const PHASES: ReadonlySet<string> = new Set<Phase>([
@@ -450,4 +468,49 @@ export function parseMlData(raw: unknown): ValidationResult<MlData> {
 export function parseLastUpdate(raw: unknown): ValidationResult<string> {
   if (!isIsoString(raw)) return { ok: false, error: 'last_update bukan ISO string valid' };
   return { ok: true, data: raw };
+}
+
+export function parseBackfillData(raw: unknown): ValidationResult<BackfillData> {
+  if (!isRecord(raw)) return { ok: false, error: 'backfill bukan objek' };
+  if (
+    raw['backfill'] !== true ||
+    !isNullableIsoString(raw['ts']) ||
+    typeof raw['device_id'] !== 'string' ||
+    raw['device_id'].trim().length === 0 ||
+    !isFiniteNum(raw['uptime_s']) ||
+    !isFiniteNum(raw['seq']) ||
+    !isNullableFiniteNum(raw['co2_ppm']) ||
+    !isNullableFiniteNum(raw['temperature_c']) ||
+    !isNullableFiniteNum(raw['humidity_rh']) ||
+    !isBool(raw['co2_valid']) ||
+    !isBool(raw['dht_valid']) ||
+    !isNullableFiniteNum(raw['cell_temp_c']) ||
+    !isBool(raw['cell_valid']) ||
+    !isBool(raw['heater_on']) ||
+    !isBool(raw['pump_on']) ||
+    !isBool(raw['servo_open'])
+  ) {
+    return { ok: false, error: 'field backfill tidak valid' };
+  }
+
+  return {
+    ok: true,
+    data: {
+      ts: raw['ts'],
+      device_id: raw['device_id'],
+      uptime_s: raw['uptime_s'],
+      seq: raw['seq'],
+      co2_ppm: raw['co2_ppm'],
+      temperature_c: raw['temperature_c'],
+      humidity_rh: raw['humidity_rh'],
+      co2_valid: raw['co2_valid'],
+      dht_valid: raw['dht_valid'],
+      cell_temp_c: raw['cell_temp_c'],
+      cell_valid: raw['cell_valid'],
+      heater_on: raw['heater_on'],
+      pump_on: raw['pump_on'],
+      servo_open: raw['servo_open'],
+      backfill: true,
+    },
+  };
 }

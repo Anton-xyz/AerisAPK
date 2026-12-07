@@ -16,6 +16,7 @@ import {
   WidgetCard,
 } from '@/design';
 import { COLORS } from '@/design/tokens';
+import { BackfillBanner } from '@/features/backfill/BackfillStatus';
 import { AddDevicePrompt } from '@/features/devices/AddDevicePrompt';
 
 function formatCellSubtitle(cell: CellData | null): string | undefined {
@@ -340,6 +341,8 @@ export function LivePage() {
           }}
         />
       ) : null}
+
+      <BackfillBanner />
 
       {isLoading ? (
         <div className="flex flex-col gap-4">

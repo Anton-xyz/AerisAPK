@@ -6,7 +6,8 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 import { AppShell } from '@/app/AppShell';
 import { LiveDataProvider } from '@/app/LiveDataProvider';
 import { useAuthStore } from '@/data/authStore';
-import '@/data/deviceStore';
+import { useBackfillStore } from '@/data/backfillStore';
+import { useDeviceStore } from '@/data/deviceStore';
 import { useLiveStore } from '@/data/liveStore';
 import { usePreferencesStore } from '@/data/preferencesStore';
 import { Skeleton } from '@/design';
@@ -15,6 +16,14 @@ import { LoginScreen } from '@/features/auth/LoginScreen';
 import { OverviewPage } from '@/features/overview/OverviewPage';
 
 const ENABLE_DEV_ROUTES = import.meta.env.DEV || import.meta.env.VITE_DEV_ROUTES === 'true';
+
+if (ENABLE_DEV_ROUTES && typeof window !== 'undefined') {
+  (window as unknown as Record<string, unknown>)['__aerisStores'] = {
+    backfill: useBackfillStore,
+    device: useDeviceStore,
+    live: useLiveStore,
+  };
+}
 
 const DevModelsPage = ENABLE_DEV_ROUTES ? lazy(() => import('@/three/DevModelsPage')) : null;
 const DevUiPage = ENABLE_DEV_ROUTES ? lazy(() => import('@/design/DevUiPage')) : null;

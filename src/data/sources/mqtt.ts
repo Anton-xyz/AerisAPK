@@ -1,4 +1,5 @@
 import type { MqttClient } from 'mqtt';
+import { useBackfillStore } from '@/data/backfillStore';
 import { useLiveStore, type NodeKey } from '@/data/liveStore';
 import type { DataSourceAdapter } from '@/data/sources/types';
 
@@ -125,6 +126,16 @@ export const mqttSource: DataSourceAdapter = {
 
       client.on('message', (topic, payloadBuf, packet) => {
         if (isAborted()) return;
+        if (topic === `aeris/${deviceId}/telemetry/backfill`) {
+          if (packet.retain) return;
+          try {
+            const parsed: unknown = JSON.parse(payloadBuf.toString('utf8'));
+            useBackfillStore.getState().ingestBackfill(parsed);
+          } catch {
+            // Abaikan pesan backfill tidak valid tanpa memunculkan error
+          }
+          return;
+        }
         const node = mapTopicToNode(deviceId, topic);
         if (!node) return;
 
