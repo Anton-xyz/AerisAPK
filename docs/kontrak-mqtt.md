@@ -188,3 +188,62 @@ Aturan mode manual: mode `manual_on` atau `manual_off` tetap berlaku sampai diub
   - `aeris-t2-esp32`: publish `aeris/B5ED20/#`, subscribe `aeris/B5ED20/command`.
   - `aeris-t2-web`: publish `aeris/B5ED20/command`, subscribe `aeris/B5ED20/#`.
 - **Kredensial:** password MQTT tidak boleh masuk repositori. Simpan di `.env` yang diabaikan git dan di konstanta firmware lokal.
+
+---
+
+## 10. Pembaruan firmware `t2-3.0.0-phase-flow` (alur fase)
+
+Semua field lama tetap ada dan artinya tidak berubah, sehingga website lama tidak rusak. Yang ditambahkan:
+
+### 10.1 Fase
+
+| `phase` (lama) | `phase_detail` (baru) | Arti | Aktuator |
+|---|---|---|---|
+| `capture` | `absorb` | Menyerap CO2, maks 45 menit | Exhaust ON, katup buka |
+| `regeneration` | `regen` | Pemanasan sorben sampai 95 °C, maks 5 menit | PTC ON, katup tutup, exhaust OFF |
+| `regeneration` | `cooling` | Pendinginan sampai ≤ 80 °C, maks 1 menit | Semua OFF, katup tutup |
+| `harvest` | `harvest` | Pengambilan gas, 1 menit | Solenoid ON, vakum ON, katup tutup |
+| `idle` | `rest` | Istirahat 8 menit | Semua OFF, katup tutup |
+| `idle` | `standby` | Setelah perintah `stop` | Semua OFF, katup buka |
+
+### 10.2 Field baru pada topik `system`
+
+| Field | Tipe | Keterangan |
+|---|---|---|
+| `phase_detail` | string | Nilai kolom kedua tabel di atas |
+| `phase_remaining_s` | int / null | Sisa waktu maksimal fase (detik), `null` saat standby |
+| `solenoid_on`, `solenoid_mode` | bool, string | Katup solenoid (relay CH3) |
+| `vacuum_on`, `vacuum_mode` | bool, string | Pompa vakum (relay CH4). `pump_on` / `pump_mode` tetap ada sebagai alias |
+| `servo_angle` | int | Sudut servo saat ini |
+| `sorbent_temp_c` | float / null | Suhu sorben (DS 2) |
+| `ptc_limit_c` | float | 110, batas darurat |
+| `ptc_target_c` | float | 95, suhu akhir regen |
+
+`blower_*` dan `fan_mode` sekarang menggambarkan exhaust AC (relay CH2).
+
+### 10.3 Telemetri
+
+- `cell_01` = DS 1 (GPIO 10). `cell_02` = DS 2 sorben (GPIO 11).
+- Keduanya membawa `heater_on` (PTC, satu channel relay untuk dua PTC), `servo_open`, dan `pump_on` (= vakum).
+
+### 10.4 Diagnostics
+
+Kode galat: `mhz19_read_invalid`, `dht22_read_invalid`, `ds18b20_1_disconnected`, `ds18b20_2_disconnected`, `ptc_max_110c_limit_reached`.
+Jika salah satu DS18B20 tidak terbaca setelah 5 detik pertama, PTC dipaksa mati di semua mode.
+
+### 10.5 Perintah baru
+
+| Perintah | Efek |
+|---|---|
+| `next` | Pindah ke fase berikutnya |
+| `absorb`, `regen`, `cooling`, `harvest`, `rest` | Masuk ke fase tertentu (semua mode kembali auto) |
+| `exhaust_on/off/auto`, `solenoid_on/off/auto`, `vacuum_on/off/auto` | Kendali manual per beban |
+| `ptc_on/off/auto`, `servo_open/close/auto` | Tetap seperti sebelumnya |
+| `pump_on/off/auto` | Solenoid dan vakum sekaligus |
+| `start` / `reset`, `stop`, `wifi_change` | Tetap seperti sebelumnya |
+
+Alias lama tetap diterima: `cycle1` = `absorb`, `cycle2a` / `heat` = `regen`, `cycle2b` / `gasbag` = `harvest`, `fan_*` / `blower_*` = `exhaust_*`.
+
+### 10.6 Backfill (`telemetry/backfill`)
+
+Data yang direkam saat offline dikirim satu entri per 5 detik. Field tambahan: `ds1_temp_c`, `ds1_valid`, `ds2_temp_c`, `ds2_valid`, `phase_detail`, `exhaust_on`, `solenoid_on`, `vacuum_on`, `backfill: true`. Field lama (`cell_temp_c` = DS 2, `heater_on`, `pump_on`, `servo_open`) tetap ada.

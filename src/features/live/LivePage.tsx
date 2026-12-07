@@ -28,11 +28,14 @@ function formatCellSubtitle(cell: CellData | null): string | undefined {
   return parts.join(' · ');
 }
 
-const CYCLE_COOLDOWN_MS = 100_000;
+const CYCLE_COOLDOWN_MS: number = 0; // No cooldown untuk debugging (normal: 100_000)
 const COOLDOWN_STORAGE_KEY = 'aeris_cycle_cmd_cooldown_until';
 let memoryCooldownUntilMs = 0;
 
 function readCooldownUntilMs(): number {
+  if (CYCLE_COOLDOWN_MS <= 0) {
+    return 0;
+  }
   try {
     const raw = window.localStorage.getItem(COOLDOWN_STORAGE_KEY);
     const parsed = raw ? Number(raw) : 0;
@@ -635,12 +638,16 @@ export function LivePage() {
                           setCmdError(null);
                           void publishMqttCommand(cmd)
                             .then(() => {
-                              const nextUntil = Date.now() + CYCLE_COOLDOWN_MS;
-                              writeCooldownUntilMs(nextUntil);
-                              setCooldownUntilMs(nextUntil);
-                              setCmdFeedback(
-                                `Perintah "${cmd}" terkirim. Cooldown 100 detik aktif.`,
-                              );
+                              if (CYCLE_COOLDOWN_MS > 0) {
+                                const nextUntil = Date.now() + CYCLE_COOLDOWN_MS;
+                                writeCooldownUntilMs(nextUntil);
+                                setCooldownUntilMs(nextUntil);
+                                setCmdFeedback(
+                                  `Perintah "${cmd}" terkirim. Cooldown ${String(Math.ceil(CYCLE_COOLDOWN_MS / 1000))} detik aktif.`,
+                                );
+                              } else {
+                                setCmdFeedback(`Perintah "${cmd}" terkirim.`);
+                              }
                             })
                             .catch((err: unknown) => {
                               setCmdError(
