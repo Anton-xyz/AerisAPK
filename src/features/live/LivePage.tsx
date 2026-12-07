@@ -28,7 +28,7 @@ function formatCellSubtitle(cell: CellData | null): string | undefined {
   return parts.join(' · ');
 }
 
-const CYCLE_COOLDOWN_MS: number = 0; // No cooldown untuk debugging (normal: 100_000)
+const CYCLE_COOLDOWN_MS: number = 100_000;
 const COOLDOWN_STORAGE_KEY = 'aeris_cycle_cmd_cooldown_until';
 let memoryCooldownUntilMs = 0;
 
