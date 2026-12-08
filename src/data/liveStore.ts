@@ -137,24 +137,18 @@ export interface LiveStoreState {
 
 const DEFAULT_DEVICE_ID = import.meta.env.VITE_DEVICE_ID?.trim() || 'B5ED20';
 
-function readDefaultDataSource(): DataSourceKind {
-  const raw = import.meta.env.VITE_DATA_SOURCE?.trim().toLowerCase();
-  if (raw === 'firebase' || raw === 'demo' || raw === 'mqtt') return raw;
-  return 'mqtt';
-}
-
-const INITIAL_DATA_SOURCE = readDefaultDataSource();
+const INITIAL_DATA_SOURCE: DataSourceKind = 'mqtt';
 
 export const useLiveStore = create<LiveStoreState>((set) => ({
   deviceId: DEFAULT_DEVICE_ID,
   deviceIdConfirmed: false,
   dataSource: INITIAL_DATA_SOURCE,
-  demoMode: INITIAL_DATA_SOURCE === 'demo',
+  demoMode: false,
 
   internetOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
   firebaseConnected: false,
   mqttClientConnected: false,
-  deviceOnline: INITIAL_DATA_SOURCE === 'demo' ? true : null,
+  deviceOnline: null,
 
   connection: emptySlot(),
   environment: emptySlot(),
@@ -217,10 +211,10 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
     });
   },
 
-  setDataSource: (source) => {
+  setDataSource: () => {
     set({
-      dataSource: source,
-      demoMode: source === 'demo',
+      dataSource: 'mqtt',
+      demoMode: false,
       connection: emptySlot(),
       environment: emptySlot(),
       cell_01: emptySlot(),
@@ -234,22 +228,17 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
       listenerError: null,
       firebaseConnected: false,
       mqttClientConnected: false,
-      deviceOnline: source === 'demo' ? true : null,
+      deviceOnline: null,
       lastValidTs: emptyLastValid(),
       phaseHistory: { cell_01: [], cell_02: [] },
       series: createInitialSeries(),
     });
   },
 
-  setDemoMode: (enabled) => {
-    const nextSource: DataSourceKind = enabled
-      ? 'demo'
-      : INITIAL_DATA_SOURCE === 'demo'
-        ? 'mqtt'
-        : INITIAL_DATA_SOURCE;
+  setDemoMode: () => {
     set({
-      dataSource: nextSource,
-      demoMode: enabled,
+      dataSource: 'mqtt',
+      demoMode: false,
       connection: emptySlot(),
       environment: emptySlot(),
       cell_01: emptySlot(),
@@ -263,7 +252,7 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
       listenerError: null,
       firebaseConnected: false,
       mqttClientConnected: false,
-      deviceOnline: enabled ? true : null,
+      deviceOnline: null,
       lastValidTs: emptyLastValid(),
       phaseHistory: { cell_01: [], cell_02: [] },
       series: createInitialSeries(),

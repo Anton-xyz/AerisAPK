@@ -24,36 +24,45 @@
   src: url('@fontsource/poppins/files/poppins-latin-600-normal.woff2') format('woff2');
 }
 
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('@fontsource/poppins/files/poppins-latin-700-normal.woff2') format('woff2');
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
   /* Surface */
-  --color-background: #161616;
-  --color-surface: #1a1a1a;
-  --color-surface-media: #050507;
-  --color-surface-nav: #0b0b0f;
-  --color-outline-nav: #242434;
+  --color-background: #0a0b0e;
+  --color-surface: #111318;
+  --color-surface-media: #0a0b0e;
+  --color-surface-nav: #0a0b0e;
+  --color-outline-nav: #1e202b;
+  --color-border-hi: #2d3142;
 
   /* Text & icon */
-  --color-on-surface: #ffffff;
-  --color-on-surface-muted: #6d6d7e;
-  --color-nav-active-label: #d0d0d7;
-  --color-nav-active-icon: #7a7bb8;
-  --color-nav-active-dot: #a4a6f8;
-  --color-link: #b0bbff;
+  --color-on-surface: #f3f4f6;
+  --color-on-surface-muted: #525666;
+  --color-nav-active-label: #8a8f9e;
+  --color-nav-active-icon: #9a96ff;
+  --color-nav-active-dot: #635bff;
+  --color-link: #9a96ff;
 
   /* Semantic & brand */
-  --color-info: #00adff;
-  --color-success: #1eff00;
-  --color-warning: #ffb300;
-  --color-error: #ff5252;
-  --color-brand-purple: #9b04d7;
-  --color-brand-blue: #040fd7;
+  --color-info: #38bdf8;
+  --color-success: #10b981;
+  --color-warning: #f59e0b;
+  --color-error: #ef4444;
+  --color-brand-purple: #635bff;
+  --color-brand-blue: #4f6ef7;
 
   /* Shape & space */
-  --radius-card: 8px;
+  --radius-card: 10px;
   --radius-pill: 9999px;
   --space-1: 4px;
   --space-2: 8px;
@@ -66,21 +75,21 @@
   --font-family: 'Poppins', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif;
 
   /* Compatibility aliases */
-  --ink-950: #050507;
-  --ink-900: #1a1a1a;
-  --ink-800: #242434;
-  --line: #242434;
-  --border-lo: #242434;
-  --border-hi: #242434;
-  --text-hi: #ffffff;
-  --text-mid: #6d6d7e;
-  --text-lo: #6d6d7e;
-  --violet-700: #615ea3;
-  --violet-500: #7a7bb8;
-  --violet-300: #a4a6f8;
-  --ok: #1eff00;
-  --warn: #ffb300;
-  --fault: #ff5252;
+  --ink-950: #0a0b0e;
+  --ink-900: #111318;
+  --ink-800: #1e202b;
+  --line: #1e202b;
+  --border-lo: #1e202b;
+  --border-hi: #2d3142;
+  --text-hi: #f3f4f6;
+  --text-mid: #8a8f9e;
+  --text-lo: #525666;
+  --violet-700: #4f6ef7;
+  --violet-500: #635bff;
+  --violet-300: #9a96ff;
+  --ok: #10b981;
+  --warn: #f59e0b;
+  --fault: #ef4444;
 }
 
 @layer base {
@@ -97,24 +106,33 @@
     font-family: var(--font-family);
   }
 
+  html,
+  body {
+    overflow-x: hidden;
+  }
+
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
 
   .aeris-card {
-    border: none;
+    border: 1px solid var(--color-outline-nav);
     border-radius: var(--radius-card);
     background-color: var(--color-surface);
     box-shadow: none;
   }
 
+  .btn-violet-gradient {
+    background: linear-gradient(135deg, #635bff 0%, #4f6ef7 100%);
+  }
+
   @keyframes aeris-skeleton {
     0%,
     100% {
-      background-color: #1a1a1a;
+      background-color: #111318;
     }
     50% {
-      background-color: #242424;
+      background-color: #1e202b;
     }
   }
 

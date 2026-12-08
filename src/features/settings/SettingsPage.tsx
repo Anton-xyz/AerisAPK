@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Cpu, ExternalLink, History, LogOut } from 'lucide-react';
+import { Cpu, ExternalLink, History, LogOut, User as UserIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '@/data/authStore';
 import { useDeviceStore } from '@/data/deviceStore';
 import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
-import { usePreferencesStore } from '@/data/preferencesStore';
 import { publishMqttCommand } from '@/data/sources/mqtt';
-import type { DataSourceKind } from '@/data/sources/types';
 import { Button, Panel, StatusPill } from '@/design';
 import { FRESHNESS_THRESHOLDS_MS } from '@/design/tokens';
 import { BackfillSettingsCard } from '@/features/backfill/BackfillStatus';
@@ -15,12 +13,6 @@ import { WifiNetworkCard } from '@/features/settings/WifiNetworkCard';
 import { didDeviceReconnect } from '@/features/settings/wifiProvisioning';
 
 const APP_VERSION = '0.1.0';
-
-const SOURCE_OPTIONS: ReadonlyArray<{ id: DataSourceKind; label: string }> = [
-  { id: 'mqtt', label: 'MQTT (langsung)' },
-  { id: 'firebase', label: 'Firebase' },
-  { id: 'demo', label: 'Demo' },
-];
 
 export function SettingsPage() {
   const deviceId = useLiveStore((s) => s.deviceId);
@@ -32,7 +24,8 @@ export function SettingsPage() {
   const envTs = useLiveStore((s) => s.environment.data?.ts ?? null);
   const connectionSlot = useLiveStore((s) => s.connection);
   const systemSlot = useLiveStore((s) => s.system);
-  const setDataSource = useLiveStore((s) => s.setDataSource);
+  const user = useAuthStore((s) => s.user);
+  const signOut = useAuthStore((s) => s.signOut);
 
   const nowMs = useNowMs();
   const devStatus = evaluateDeviceStatus({
@@ -80,15 +73,7 @@ export function SettingsPage() {
     }
   };
 
-  const user = useAuthStore((s) => s.user);
-  const signOut = useAuthStore((s) => s.signOut);
-
-  const lowQuality3D = usePreferencesStore((s) => s.lowQuality3D);
-  const setLowQuality3D = usePreferencesStore((s) => s.setLowQuality3D);
-
   const [draftId, setDraftId] = useState(deviceIdConfirmed ? deviceId : '');
-  const mqttUrl =
-    import.meta.env.VITE_MQTT_URL?.trim() || 'wss://w57dcd11.ala.asia-southeast1.emqxsl.com:8084/mqtt';
 
   const handleSaveDeviceId = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -100,7 +85,9 @@ export function SettingsPage() {
     <div className="flex flex-col gap-4">
       <h1 className="text-20 font-semibold text-on-surface">Pengaturan</h1>
 
-      {/* Jaringan WiFi (Hotspot Setup & Status MQTT) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 lg:gap-4 items-start">
+        <div className="flex flex-col gap-3.5 min-w-0">
+          {/* Jaringan WiFi (Hotspot Setup & Status MQTT) */}
       <WifiNetworkCard
         activeSsid={activeSsid}
         isOnline={isDeviceOnline}
@@ -124,67 +111,13 @@ export function SettingsPage() {
 
       {/* Sinkronisasi Data Offline (Backfill) */}
       <BackfillSettingsCard />
-
-      {/* Sumber Data Live */}
-      <Panel title="Sumber Data Live">
-        <div className="flex flex-col gap-3 text-12">
-          <p className="text-11 text-on-surface-muted">
-            Menentukan sumber data live. Halaman Riwayat selalu membaca histori dari Firestore.
-          </p>
-          <div className="grid grid-cols-3 gap-2" role="group" aria-label="Pilih sumber data live">
-            {SOURCE_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => {
-                  setDataSource(opt.id);
-                }}
-                className={`min-h-[48px] rounded-full px-2 text-12 transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2 ${
-                  dataSource === opt.id
-                    ? 'bg-nav-active-dot text-surface-nav font-semibold'
-                    : 'bg-bg text-on-surface-muted font-medium hover:text-on-surface hover:bg-white/[0.08]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          {dataSource === 'mqtt' ? (
-            <div className="flex flex-col gap-0.5 rounded-card bg-bg px-3.5 py-2.5 text-11">
-              <span className="text-on-surface-muted">Broker WSS (hanya subscribe):</span>
-              <span className="text-on-surface break-all">{mqttUrl}</span>
-            </div>
-          ) : null}
-
-          {user ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-              <div className="flex flex-col">
-                <span className="text-on-surface-muted">Akun Firebase</span>
-                <span className="text-on-surface">
-                  {user ? (user.email ?? user.uid) : 'Belum masuk'}
-                </span>
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="min-h-[48px]"
-                onClick={() => {
-                  void signOut();
-                }}
-              >
-                <LogOut className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                <span>Keluar</span>
-              </Button>
-            </div>
-          ) : null}
         </div>
-      </Panel>
 
+        <div className="flex flex-col gap-3.5 min-w-0">
       {/* Device ID */}
       <Panel title="Perangkat Target">
-        <form onSubmit={handleSaveDeviceId} className="flex flex-wrap items-end gap-2">
-          <label className="flex-1 min-w-[180px] flex flex-col gap-1">
+        <form onSubmit={handleSaveDeviceId} className="flex flex-col sm:flex-row sm:items-end gap-2">
+          <label className="flex-1 min-w-0 flex flex-col gap-1">
             <span className="text-11 text-on-surface-muted">Device ID</span>
             <input
               type="text"
@@ -192,56 +125,34 @@ export function SettingsPage() {
               onChange={(e) => {
                 setDraftId(e.target.value);
               }}
-              className="min-h-[48px] rounded-card bg-bg px-3.5 text-13 text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
+              className="min-h-[44px] w-full rounded-[8px] bg-bg border border-borderHi px-3.5 text-12 font-semibold tabular-nums text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
             />
           </label>
-          <Button type="submit" variant="primary" className="min-h-[48px]">
+          <Button type="submit" variant="primary" className="min-h-[44px] w-full sm:w-auto">
             Terapkan
           </Button>
         </form>
       </Panel>
 
-      {/* Kualitas 3D */}
-      <Panel title="Tampilan 3D">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex flex-col">
-            <span className="text-13 text-on-surface">Kualitas rendah (hemat GPU)</span>
-            <span className="text-11 text-on-surface-muted">
-              Menonaktifkan bayangan kontak dan membatasi DPR ke 1.
-            </span>
-          </div>
-          <Button
-            variant={lowQuality3D ? 'primary' : 'secondary'}
-            size="sm"
-            className="min-h-[48px]"
-            onClick={() => {
-              void setLowQuality3D(!lowQuality3D);
-            }}
-          >
-            {lowQuality3D ? 'Aktif' : 'Nonaktif'}
-          </Button>
-        </div>
-      </Panel>
-
       {/* Ambang Kesegaran (Read-Only) */}
       <Panel title="Ambang Kesegaran Data" rightSlot={<StatusPill status="ok" label="Read-only" />}>
-        <div className="grid grid-cols-3 gap-2 text-11">
-          <div className="rounded-card bg-bg p-3">
-            <div className="text-success font-medium">Fresh</div>
-            <div className="text-on-surface font-semibold tabular-nums">
+        <div className="grid grid-cols-3 divide-x divide-outline-nav text-12 text-center">
+          <div className="px-2">
+            <div className="text-success font-semibold">Fresh</div>
+            <div className="text-on-surface font-semibold tabular-nums mt-0.5">
               &lt; {String(FRESHNESS_THRESHOLDS_MS.freshMaxMs / 1000)} dtk
             </div>
           </div>
-          <div className="rounded-card bg-bg p-3">
-            <div className="text-warning font-medium">Stale</div>
-            <div className="text-on-surface font-semibold tabular-nums">
+          <div className="px-2">
+            <div className="text-warning font-semibold">Stale</div>
+            <div className="text-on-surface font-semibold tabular-nums mt-0.5">
               {String(FRESHNESS_THRESHOLDS_MS.freshMaxMs / 1000)}–
               {String(FRESHNESS_THRESHOLDS_MS.staleMaxMs / 1000)} dtk
             </div>
           </div>
-          <div className="rounded-card bg-bg p-3">
-            <div className="text-error font-medium">Offline</div>
-            <div className="text-on-surface font-semibold tabular-nums">
+          <div className="px-2">
+            <div className="text-error font-semibold">Offline</div>
+            <div className="text-on-surface font-semibold tabular-nums mt-0.5">
               &gt; {String(FRESHNESS_THRESHOLDS_MS.staleMaxMs / 1000)} dtk
             </div>
           </div>
@@ -266,6 +177,47 @@ export function SettingsPage() {
         </div>
       </Panel>
 
+      {/* Akun Google */}
+      {user ? (
+        <Panel title="Akun Google">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              {user.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={user.displayName ?? user.email ?? 'Foto profil Google'}
+                  referrerPolicy="no-referrer"
+                  className="h-10 w-10 rounded-full object-cover shrink-0 bg-bg"
+                />
+              ) : (
+                <div className="h-10 w-10 rounded-full bg-bg flex items-center justify-center shrink-0 text-on-surface-muted">
+                  <UserIcon className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+                </div>
+              )}
+              <div className="flex flex-col min-w-0">
+                <span className="text-13 font-medium text-on-surface truncate">
+                  {user.displayName ?? 'Pengguna Google'}
+                </span>
+                <span className="text-11 text-on-surface-muted truncate">
+                  {user.email ?? user.uid}
+                </span>
+              </div>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-h-[44px] w-full sm:w-auto"
+              onClick={() => {
+                void signOut();
+              }}
+            >
+              <LogOut className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+              <span>Keluar (Sign Out)</span>
+            </Button>
+          </div>
+        </Panel>
+      ) : null}
+
       {/* Tentang */}
       <Panel title="Informasi Aplikasi">
         <div className="flex flex-wrap items-center justify-between gap-2 text-12">
@@ -281,6 +233,8 @@ export function SettingsPage() {
           </a>
         </div>
       </Panel>
+        </div>
+      </div>
     </div>
   );
 }

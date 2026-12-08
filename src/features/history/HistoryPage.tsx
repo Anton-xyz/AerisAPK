@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import { Download, Lock, Search, Trash2 } from 'lucide-react';
+import { Download, Search, Trash2 } from 'lucide-react';
 import { useBackOverlayStore } from '@/data/backOverlayStore';
 import { useAuthStore } from '@/data/authStore';
 import { getLazyFirestore } from '@/data/firebase';
@@ -102,11 +102,8 @@ export default function HistoryPage() {
   const user = useAuthStore((s) => s.user);
   const authSubmitting = useAuthStore((s) => s.submitting);
   const authError = useAuthStore((s) => s.error);
-  const signIn = useAuthStore((s) => s.signIn);
+  const signInWithGoogle = useAuthStore((s) => s.signInWithGoogle);
   const clearAuthError = useAuthStore((s) => s.clearError);
-
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
 
   const [fromDate, setFromDate] = useState(todayDateStr);
   const [toDate, setToDate] = useState(todayDateStr);
@@ -141,12 +138,6 @@ export default function HistoryPage() {
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [cleaning, confirmCleanupOpen]);
-
-  const handleLoginSubmit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!email.trim() || !password) return;
-    void signIn(email, password);
-  };
 
   const handleQuery = async () => {
     setLoading(true);
@@ -331,47 +322,25 @@ export default function HistoryPage() {
     return (
       <div className="flex flex-col gap-4">
         <h1 className="text-20 font-medium text-text-hi">Riwayat Telemetri</h1>
-        <Panel title="Masuk Akun Firebase">
-          <form onSubmit={handleLoginSubmit} className="flex flex-col gap-3 max-w-sm">
+        <Panel title="Masuk dengan Akun Google">
+          <div className="flex flex-col gap-3 max-w-sm">
             <p className="text-13 text-text-mid">
-              Riwayat tersimpan di Cloud Firestore dan memerlukan login akun operator (hanya baca).
+              Riwayat tersimpan di Cloud Firestore dan memerlukan sesi Google aktif untuk memuat data.
             </p>
             {authError ? <ErrorState title="Gagal masuk" message={authError} /> : null}
-            <label className="flex flex-col gap-1">
-              <span className="text-11 uppercase tracking-[0.08em] text-text-mid">Email</span>
-              <input
-                type="email"
-                autoComplete="email"
-                required
-                value={email}
-                onChange={(e) => {
-                  if (authError) clearAuthError();
-                  setEmail(e.target.value);
-                }}
-                placeholder="operator@aeris.id"
-                className="min-h-[44px] rounded-[14px] border border-borderLo bg-ink-950 px-3.5 text-13 text-text-hi placeholder:text-text-lo focus:border-violet-500 focus:outline-none"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-11 uppercase tracking-[0.08em] text-text-mid">Kata Sandi</span>
-              <input
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(e) => {
-                  if (authError) clearAuthError();
-                  setPassword(e.target.value);
-                }}
-                placeholder="••••••••"
-                className="min-h-[44px] rounded-[14px] border border-borderLo bg-ink-950 px-3.5 text-13 text-text-hi placeholder:text-text-lo focus:border-violet-500 focus:outline-none"
-              />
-            </label>
-            <Button type="submit" variant="primary" disabled={authSubmitting} className="min-h-[44px]">
-              <Lock className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
-              <span>{authSubmitting ? 'Memproses...' : 'Masuk untuk Muat Riwayat'}</span>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={authSubmitting}
+              className="min-h-[44px]"
+              onClick={() => {
+                if (authError) clearAuthError();
+                void signInWithGoogle();
+              }}
+            >
+              <span>{authSubmitting ? 'Menghubungkan ke Google...' : 'Masuk dengan Google'}</span>
             </Button>
-          </form>
+          </div>
         </Panel>
       </div>
     );

@@ -1,62 +1,117 @@
+import { Capacitor } from '@capacitor/core';
 import { create } from 'zustand';
 import {
+  browserLocalPersistence,
+  getRedirectResult,
+  GoogleAuthProvider,
   onAuthStateChanged,
-  signInWithEmailAndPassword,
+  setPersistence,
+  signInWithPopup,
+  signInWithRedirect,
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth';
 import { firebaseServices } from '@/data/firebase';
 
+export interface AuthUserProfile {
+  uid: string;
+  displayName: string | null;
+  email: string | null;
+  photoURL: string | null;
+}
+
 export interface AuthState {
   configured: boolean;
   initialized: boolean;
-  user: User | null;
+  authLoading: boolean;
+  user: AuthUserProfile | null;
   submitting: boolean;
   error: string | null;
-  signIn: (email: string, password: string) => Promise<void>;
+  signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
   clearError: () => void;
 }
 
-function mapAuthError(err: unknown): string {
+function toUserProfile(user: User | null): AuthUserProfile | null {
+  if (!user) return null;
+  return {
+    uid: user.uid,
+    displayName: user.displayName,
+    email: user.email,
+    photoURL: user.photoURL,
+  };
+}
+
+function getAuthErrorCode(err: unknown): string | null {
   if (typeof err === 'object' && err !== null && 'code' in err) {
-    const code = String(err.code);
-    if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
-      return 'Email atau kata sandi salah.';
-    }
-    if (code === 'auth/user-not-found') {
-      return 'Akun tidak ditemukan.';
-    }
-    if (code === 'auth/invalid-email') {
-      return 'Format email tidak valid.';
-    }
-    if (code === 'auth/too-many-requests') {
-      return 'Terlalu banyak percobaan login. Coba lagi nanti.';
-    }
-    if (code === 'auth/network-request-failed') {
-      return 'Koneksi jaringan gagal saat menghubungi Firebase Auth.';
-    }
+    return String(err.code);
   }
-  return err instanceof Error ? err.message : 'Gagal masuk ke Firebase Auth.';
+  return null;
+}
+
+function mapAuthError(err: unknown): string {
+  const code = getAuthErrorCode(err);
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+      return 'Login dibatalkan. Jendela masuk Google ditutup sebelum selesai.';
+    case 'auth/cancelled-popup-request':
+      return 'Permintaan login dibatalkan. Silakan coba lagi.';
+    case 'auth/popup-blocked':
+      return 'Popup login diblokir oleh browser. Izinkan popup atau coba lagi.';
+    case 'auth/unauthorized-domain':
+      return 'Domain aplikasi belum terdaftar di Authorized Domains pada Firebase Console.';
+    case 'auth/operation-not-allowed':
+      return 'Provider login Google belum diaktifkan di Firebase Console.';
+    case 'auth/user-disabled':
+      return 'Akun Google ini dinonaktifkan pada proyek Firebase.';
+    case 'auth/network-request-failed':
+      return 'Koneksi jaringan gagal saat menghubungi layanan Google/Firebase.';
+    default:
+      return err instanceof Error ? err.message : 'Gagal masuk dengan akun Google.';
+  }
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
   configured: firebaseServices.configured,
   initialized: !firebaseServices.configured,
+  authLoading: firebaseServices.configured,
   user: null,
   submitting: false,
   error: null,
 
-  signIn: async (email, password) => {
+  signInWithGoogle: async () => {
     const auth = firebaseServices.auth;
     if (!auth) {
-      set({ error: 'Firebase belum dikonfigurasi.' });
+      set({ error: 'Konfigurasi Firebase belum lengkap.' });
       return;
     }
+
     set({ submitting: true, error: null });
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+
     try {
-      await signInWithEmailAndPassword(auth, email.trim(), password);
-      set({ submitting: false });
+      await setPersistence(auth, browserLocalPersistence);
+
+      if (Capacitor.isNativePlatform()) {
+        await signInWithRedirect(auth, provider);
+        return;
+      }
+
+      try {
+        await signInWithPopup(auth, provider);
+        set({ submitting: false });
+      } catch (popupErr: unknown) {
+        const code = getAuthErrorCode(popupErr);
+        if (
+          code === 'auth/popup-blocked' ||
+          code === 'auth/operation-not-supported-in-this-environment'
+        ) {
+          await signInWithRedirect(auth, provider);
+          return;
+        }
+        throw popupErr;
+      }
     } catch (err: unknown) {
       set({ submitting: false, error: mapAuthError(err) });
     }
@@ -74,7 +129,21 @@ export const useAuthStore = create<AuthState>((set) => ({
 }));
 
 if (firebaseServices.auth) {
-  onAuthStateChanged(firebaseServices.auth, (user) => {
-    useAuthStore.setState({ user, initialized: true });
+  const auth = firebaseServices.auth;
+
+  void getRedirectResult(auth).catch((err: unknown) => {
+    useAuthStore.setState({
+      submitting: false,
+      error: mapAuthError(err),
+    });
+  });
+
+  onAuthStateChanged(auth, (firebaseUser) => {
+    useAuthStore.setState({
+      user: toUserProfile(firebaseUser),
+      initialized: true,
+      authLoading: false,
+      submitting: false,
+    });
   });
 }

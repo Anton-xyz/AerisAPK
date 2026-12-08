@@ -19,7 +19,7 @@ export const TrendArea = memo(function TrendArea({
   values,
   label,
   unit,
-  strokeColor = COLORS.violet300,
+  strokeColor = COLORS.brandPurple,
   height = 140,
   compact = false,
   emptyText = 'Belum ada data tren',
@@ -47,13 +47,13 @@ export const TrendArea = memo(function TrendArea({
       const top = u.bbox?.top;
       const bboxH = u.bbox?.height;
       if (!Number.isFinite(top) || !Number.isFinite(bboxH) || bboxH <= 0) {
-        return 'rgba(91, 95, 230, 0.28)';
+        return 'rgba(99, 91, 255, 0.22)';
       }
       const ctx = u.ctx;
       const grad = ctx.createLinearGradient(0, top, 0, top + bboxH);
-      grad.addColorStop(0, 'rgba(91, 95, 230, 0.34)');
-      grad.addColorStop(0.65, 'rgba(46, 47, 143, 0.14)');
-      grad.addColorStop(1, 'rgba(11, 11, 16, 0.0)');
+      grad.addColorStop(0, 'rgba(99, 91, 255, 0.24)');
+      grad.addColorStop(0.65, 'rgba(79, 110, 247, 0.10)');
+      grad.addColorStop(1, 'rgba(10, 11, 14, 0.0)');
       return grad;
     };
 
@@ -74,17 +74,17 @@ export const TrendArea = memo(function TrendArea({
         {
           show: !compact,
           stroke: COLORS.textLo,
-          grid: { stroke: 'rgba(34, 34, 46, 0.45)', width: 1 },
+          grid: { stroke: COLORS.line, width: 1 },
           ticks: { stroke: COLORS.line, width: 1 },
-          font: '11px "Poppins", sans-serif',
+          font: '10px "Poppins", sans-serif',
         },
         {
           show: !compact,
           stroke: COLORS.textLo,
           size: 46,
-          grid: { stroke: 'rgba(34, 34, 46, 0.45)', width: 1 },
+          grid: { stroke: COLORS.line, width: 1 },
           ticks: { stroke: COLORS.line, width: 1 },
-          font: '11px "Poppins", sans-serif',
+          font: '10px "Poppins", sans-serif',
         },
       ],
       series: [
@@ -132,7 +132,7 @@ export const TrendArea = memo(function TrendArea({
   if (!hasValidPoint) {
     return (
       <div
-        className={`flex items-center justify-center rounded border border-line bg-ink-950 text-11 font-mono text-text-lo ${className}`}
+        className={`min-w-0 w-full flex items-center justify-center rounded-[8px] border border-outline-nav bg-bg text-11 text-on-surface-muted ${className}`}
         style={{ height }}
       >
         {emptyText}
@@ -143,7 +143,7 @@ export const TrendArea = memo(function TrendArea({
   return (
     <div
       ref={hostRef}
-      className={`w-full overflow-hidden aeris-uplot ${className}`}
+      className={`min-w-0 w-full overflow-hidden aeris-uplot ${className}`}
       style={{ minHeight: height }}
     />
   );

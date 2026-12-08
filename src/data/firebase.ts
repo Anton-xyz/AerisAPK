@@ -1,5 +1,5 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
-import { getAuth, type Auth } from 'firebase/auth';
+import { browserLocalPersistence, getAuth, setPersistence, type Auth } from 'firebase/auth';
 import { getDatabase, type Database } from 'firebase/database';
 import type { Firestore } from 'firebase/firestore';
 
@@ -46,10 +46,15 @@ export function initFirebase(): FirebaseConfigState {
       appId,
     });
 
+  const auth = getAuth(app);
+  void setPersistence(auth, browserLocalPersistence).catch(() => {
+    // Persistence fallback ditangani ulang saat sign-in
+  });
+
   return {
     configured: true,
     app,
-    auth: getAuth(app),
+    auth,
     rtdb: getDatabase(app),
   };
 }

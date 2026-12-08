@@ -21,10 +21,19 @@ export interface WifiNetworkCardProps {
 }
 
 const SETUP_STEPS: ReadonlyArray<{ text: string; isPortalStep?: boolean }> = [
-  { text: 'Matikan data seluler di HP.' },
-  { text: `Sambungkan HP ke WiFi ${SETUP_HOTSPOT_SSID}. Password ada di label alat.` },
-  { text: `Buka ${SETUP_PORTAL_URL} (tombol ini membuka tab baru).`, isPortalStep: true },
-  { text: 'Masukkan WiFi rumah atau sekolah, lalu kembali ke halaman ini.' },
+  {
+    text: 'Nonaktifkan sementara koneksi Data Seluler (dan fitur Wi-Fi Assist pada iPhone) agar perangkat tetap terhubung ke jaringan lokal alat.',
+  },
+  {
+    text: `Hubungkan WiFi ponsel ke hotspot perangkat dengan nama ${SETUP_HOTSPOT_SSID} menggunakan kata sandi yang tertera pada label perangkat.`,
+  },
+  {
+    text: `Buka browser (Chrome/Safari) dan akses alamat ${SETUP_PORTAL_URL} (izinkan akses jaringan lokal jika diminta oleh iOS).`,
+    isPortalStep: true,
+  },
+  {
+    text: 'Pilih jaringan WiFi utama, masukkan kata sandinya, lalu simpan pengaturan dan sambungkan kembali ponsel Anda ke WiFi utama.',
+  },
 ];
 
 export function WifiNetworkCard({
@@ -51,7 +60,7 @@ export function WifiNetworkCard({
     >
       <div className="flex flex-col gap-3 text-12">
         {/* Ringkasan SSID aktif */}
-        <div className="flex items-center justify-between gap-3 rounded-card bg-bg px-3.5 py-2.5">
+        <div className="flex items-center justify-between gap-3 border-b border-outline-nav pb-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <Wifi
               className={`h-4 w-4 shrink-0 ${isOnline ? 'text-info' : 'text-on-surface-muted'}`}
@@ -59,8 +68,8 @@ export function WifiNetworkCard({
               aria-hidden="true"
             />
             <div className="flex flex-col min-w-0">
-              <span className="text-11 text-nav-active-label">SSID Aktif</span>
-              <span className="text-13 font-medium text-on-surface truncate">
+              <span className="text-11 text-on-surface-muted">SSID Aktif</span>
+              <span className="text-13 font-semibold text-on-surface truncate">
                 {displaySsid}
               </span>
             </div>
@@ -102,7 +111,7 @@ export function WifiNetworkCard({
           <div className="flex flex-col gap-1.5">
             <Button
               variant="secondary"
-              className="min-h-[48px] w-full sm:w-auto sm:self-start"
+              className="min-h-[44px] w-full sm:w-auto sm:self-start"
               disabled={!canTriggerWifiChange}
               onClick={onRequestChangeWifi}
             >
@@ -154,11 +163,11 @@ export function WifiNetworkCard({
         )}
 
         {/* Panduan setup hotspot captive portal */}
-        <div className="flex flex-col gap-2.5 rounded-card bg-bg p-3.5">
+        <div className="flex flex-col gap-2.5 border-t border-outline-nav pt-3">
           <h3 className="text-12 font-semibold text-on-surface">
-            Panduan Setup WiFi (Hotspot Alat)
+            Panduan Konfigurasi Jaringan WiFi Perangkat
           </h3>
-          <ol className="flex flex-col gap-2 pl-4 list-decimal text-12 text-nav-active-label">
+          <ol className="flex flex-col gap-1.5 pl-4 list-decimal text-11 text-nav-active-label">
             {SETUP_STEPS.map((step, idx) => (
               <li key={idx} className="leading-relaxed">
                 <span>{step.text}</span>
@@ -170,10 +179,10 @@ export function WifiNetworkCard({
             href={SETUP_PORTAL_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[48px] w-full sm:w-auto sm:self-start items-center justify-center gap-2 rounded-full bg-nav-active-dot px-5 py-2.5 text-13 font-semibold text-surface-nav transition-all duration-200 ease-out hover:brightness-105 active:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
+            className="btn-violet-gradient inline-flex min-h-[44px] w-full sm:w-auto sm:self-start items-center justify-center gap-2 rounded-[8px] px-4 py-2 text-12 font-semibold text-[#FFFFFF] transition-all duration-150 ease-out hover:brightness-110 active:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
           >
             <span>Buka {SETUP_PORTAL_URL}</span>
-            <ExternalLink className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <ExternalLink className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           </a>
         </div>
       </div>

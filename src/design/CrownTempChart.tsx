@@ -233,9 +233,9 @@ export function CrownTempChart({
           >
             <defs>
               <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={COLORS.info} stopOpacity="0.34" />
-                <stop offset="58%" stopColor={COLORS.modelAccent} stopOpacity="0.16" />
-                <stop offset="100%" stopColor={COLORS.surface} stopOpacity="0.02" />
+                <stop offset="0%" stopColor={COLORS.brandPurple} stopOpacity="0.24" />
+                <stop offset="65%" stopColor={COLORS.brandBlue} stopOpacity="0.08" />
+                <stop offset="100%" stopColor={COLORS.background} stopOpacity="0.0" />
               </linearGradient>
             </defs>
 
@@ -247,7 +247,7 @@ export function CrownTempChart({
                   y1={t.y}
                   x2={width - PAD_RIGHT}
                   y2={t.y}
-                  stroke={idx === yTicks.length - 1 ? COLORS.outlineNav : 'rgba(255,255,255,0.06)'}
+                  stroke={idx === yTicks.length - 1 ? COLORS.outlineNav : '#1E202B'}
                   strokeWidth="1"
                   strokeDasharray={idx === yTicks.length - 1 ? undefined : '3 3'}
                 />
@@ -270,7 +270,7 @@ export function CrownTempChart({
               <path
                 d={linePath}
                 fill="none"
-                stroke={COLORS.info}
+                stroke={COLORS.brandPurple}
                 strokeWidth="2.25"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -305,7 +305,7 @@ export function CrownTempChart({
                     cy={pt.y}
                     r="3.5"
                     fill={COLORS.surfaceNav}
-                    stroke={COLORS.info}
+                    stroke={COLORS.brandPurple}
                     strokeWidth="2"
                   />
                   <rect

@@ -147,10 +147,12 @@ export function HealthPage() {
         }`}
       />
 
-      {/* Diukur oleh aplikasi */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 lg:gap-4 items-start">
+        <div className="lg:col-span-6 flex flex-col gap-3.5 min-w-0">
+          {/* Diukur oleh aplikasi */}
       <Panel title="Diukur oleh Aplikasi">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="flex items-center justify-between rounded-card bg-bg p-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-outline-nav">
+          <div className="flex items-center justify-between pb-2.5 sm:pb-0 sm:pr-4">
             <span className="text-12 text-on-surface">Internet HP</span>
             <StatusPill
               status={internetOnline ? 'ok' : 'offline'}
@@ -158,7 +160,7 @@ export function HealthPage() {
             />
           </div>
           {dataSource === 'mqtt' ? (
-            <div className="flex items-center justify-between rounded-card bg-bg p-3.5">
+            <div className="flex items-center justify-between pt-2.5 sm:pt-0 sm:pl-4">
               <span className="text-12 text-on-surface">Broker MQTT (WSS)</span>
               <StatusPill
                 status={mqttClientConnected ? 'ok' : 'offline'}
@@ -166,7 +168,7 @@ export function HealthPage() {
               />
             </div>
           ) : (
-            <div className="flex items-center justify-between rounded-card bg-bg p-3.5">
+            <div className="flex items-center justify-between pt-2.5 sm:pt-0 sm:pl-4">
               <span className="text-12 text-on-surface">Firebase RTDB</span>
               <StatusPill
                 status={demoMode ? 'warn' : firebaseConnected ? 'ok' : 'offline'}
@@ -200,7 +202,7 @@ export function HealthPage() {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-13">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-5 gap-3 text-13">
             <div className="flex flex-col gap-1">
               <span className="text-11 uppercase tracking-[0.08em] text-text-mid">ESP32</span>
               <div>
@@ -240,17 +242,17 @@ export function HealthPage() {
         )}
       </Panel>
 
-      {/* Blower Commanded vs Measured */}
-      <Panel title="Status Blower (Perintah vs Terukur)">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-12">
-          <div className="flex items-center justify-between rounded-card bg-bg p-3.5">
-            <span className="text-on-surface">Diperintah (Commanded)</span>
+      {/* Status Blower */}
+      <Panel title="Status Blower">
+        <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-outline-nav text-12">
+          <div className="flex items-center justify-between pb-2.5 sm:pb-0 sm:pr-4">
+            <span className="text-on-surface-muted">Diperintah (Commanded)</span>
             <span className="font-semibold uppercase text-on-surface">
               {system.data?.blower_commanded ?? '—'}
             </span>
           </div>
-          <div className="flex items-center justify-between rounded-card bg-bg p-3.5">
-            <span className="text-on-surface">Terukur (Measured)</span>
+          <div className="flex items-center justify-between pt-2.5 sm:pt-0 sm:pl-4">
+            <span className="text-on-surface-muted">Terukur (Measured)</span>
             <StatusPill
               status={
                 system.data?.blower_measured === 'on'
@@ -269,7 +271,10 @@ export function HealthPage() {
         </div>
       </Panel>
 
-      {/* Per-sensor status */}
+        </div>
+
+        <div className="lg:col-span-6 flex flex-col gap-3.5 min-w-0">
+          {/* Per-sensor status */}
       <Panel title="Status Tiap Sensor">
         <div className="divide-y divide-outline-nav">
           {sensorRows.map((row) => (
@@ -329,9 +334,11 @@ export function HealthPage() {
           </Button>
         </Link>
       </div>
-      <div className="flex items-center gap-1.5 text-11 text-on-surface-muted">
-        <Database className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-        <span>Histori Firestore dimuat hanya saat halaman Riwayat dibuka.</span>
+        <div className="flex items-center gap-1.5 text-11 text-on-surface-muted">
+          <Database className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          <span>Histori Firestore dimuat hanya saat halaman Riwayat dibuka.</span>
+        </div>
+        </div>
       </div>
     </div>
   );

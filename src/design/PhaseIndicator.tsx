@@ -7,11 +7,11 @@ export interface PhaseIndicatorProps {
 }
 
 const ORDERED_PHASES: ReadonlyArray<{ key: Phase; label: string }> = [
-  { key: 'idle', label: 'Idle' },
-  { key: 'capture', label: 'Capture' },
-  { key: 'isolation', label: 'Isolation' },
+  { key: 'capture', label: 'Absorb' },
   { key: 'regeneration', label: 'Regen' },
+  { key: 'isolation', label: 'Pendinginan' },
   { key: 'harvest', label: 'Harvest' },
+  { key: 'idle', label: 'Istirahat' },
 ];
 
 export function PhaseIndicator({ phase, className = '' }: PhaseIndicatorProps) {
@@ -47,9 +47,9 @@ export function PhaseIndicator({ phase, className = '' }: PhaseIndicatorProps) {
 
   return (
     <div
-      className={`grid grid-cols-5 gap-1 rounded-full bg-bg p-1 ${className}`}
+      className={`grid grid-cols-5 gap-1 rounded-[8px] bg-bg border border-outline-nav p-1 ${className}`}
       role="list"
-      aria-label="Urutan fase operasi"
+      aria-label="Urutan 5 fase siklus"
     >
       {ORDERED_PHASES.map((step) => {
         const isActive = step.key === phase;
@@ -58,9 +58,9 @@ export function PhaseIndicator({ phase, className = '' }: PhaseIndicatorProps) {
             key={step.key}
             role="listitem"
             aria-current={isActive ? 'step' : undefined}
-            className={`relative flex items-center justify-center rounded-full px-1 py-1.5 text-center transition-colors duration-200 ease-out min-w-0 ${
+            className={`relative flex items-center justify-center rounded-[6px] px-1 py-1.5 text-center transition-colors duration-150 ease-out min-w-0 ${
               isActive
-                ? 'bg-nav-active-dot text-surface-nav font-semibold'
+                ? 'btn-violet-gradient text-[#FFFFFF] font-semibold'
                 : 'text-on-surface-muted font-medium'
             }`}
           >

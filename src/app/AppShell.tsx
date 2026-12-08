@@ -35,6 +35,9 @@ export function AppShell({ children }: AppShellProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const isSettings = location.pathname === '/settings';
+  const activeTabIndex = NAV_TABS.findIndex((tab) =>
+    tab.to === '/' ? location.pathname === '/' : location.pathname.startsWith(tab.to),
+  );
   const [devMenuOpen, setDevMenuOpen] = useState(false);
   const [exitToast, setExitToast] = useState(false);
   const lastBackPressRef = useRef<number>(0);
@@ -82,21 +85,21 @@ export function AppShell({ children }: AppShellProps) {
   }, [location.pathname, navigate]);
 
   return (
-    <div className="min-h-screen bg-bg text-on-surface flex flex-col">
-      <header className="sticky top-0 z-30 bg-bg/95 backdrop-blur-sm pt-[max(12px,env(safe-area-inset-top))]">
-        <div className="mx-auto max-w-5xl px-6 h-12 flex items-center justify-between gap-2">
-          <div className="flex items-baseline gap-1 min-w-0">
-            <span className="text-20 font-semibold text-on-surface tracking-tight">
+    <div className="min-h-screen bg-bg text-on-surface flex flex-col overflow-x-hidden">
+      <header className="sticky top-0 z-30 bg-bg/95 backdrop-blur-sm border-b border-outline-nav pt-[env(safe-area-inset-top)]">
+        <div className="w-full max-w-[1440px] 2xl:max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 h-[56px] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            <span className="text-[14px] sm:text-[15px] font-bold tracking-[0.04em] text-on-surface whitespace-nowrap">
               AERIS T2
             </span>
             {deviceIdConfirmed ? (
-              <span className="text-12 font-normal text-on-surface truncate">
+              <span className="tabular-nums rounded-[4px] bg-[#635BFF]/15 px-1.5 sm:px-2 py-0.5 text-10 sm:text-11 font-semibold text-[#9A96FF] truncate max-w-[96px] sm:max-w-none">
                 {deviceId}
               </span>
             ) : null}
           </div>
 
-          <div className="flex items-center gap-1 relative">
+          <div className="flex items-center gap-1.5 sm:gap-2 relative shrink-0">
             {ENABLE_DEV_ROUTES ? (
               <>
                 <button
@@ -104,12 +107,12 @@ export function AppShell({ children }: AppShellProps) {
                   onClick={() => {
                     setDevMenuOpen((v) => !v);
                   }}
-                  className="min-h-[40px] rounded-full bg-surface px-3 text-11 font-medium text-nav-active-dot transition-colors duration-200 hover:bg-white/[0.08] focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
+                  className="h-[30px] rounded-[6px] bg-surface border border-outline-nav px-2.5 text-11 font-semibold text-nav-active-label transition-colors duration-150 hover:border-borderHi hover:text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
                 >
                   DEV
                 </button>
                 {devMenuOpen ? (
-                  <div className="aeris-card absolute right-12 top-12 z-40 w-40 p-1.5 flex flex-col border border-outline-nav">
+                  <div className="aeris-card absolute right-10 top-9 z-40 w-40 p-1.5 flex flex-col border border-borderHi">
                     {DEV_LINKS.map((item) => (
                       <Link
                         key={item.to}
@@ -117,7 +120,7 @@ export function AppShell({ children }: AppShellProps) {
                         onClick={() => {
                           setDevMenuOpen(false);
                         }}
-                        className="rounded-sm px-3 py-2 text-12 text-on-surface hover:bg-white/[0.08]"
+                        className="rounded-[6px] px-3 py-2 text-12 text-on-surface hover:bg-white/[0.06]"
                       >
                         {item.label}
                       </Link>
@@ -130,38 +133,46 @@ export function AppShell({ children }: AppShellProps) {
             <Link
               to="/settings"
               aria-label="Pengaturan"
-              className={`inline-flex h-12 w-12 items-center justify-center rounded-full transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2 ${
+              className={`inline-flex h-[30px] w-[30px] items-center justify-center rounded-[6px] bg-surface border transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2 ${
                 isSettings
-                  ? 'text-nav-active-icon bg-surface'
-                  : 'text-on-surface-muted hover:text-on-surface hover:bg-white/[0.08]'
+                  ? 'border-nav-active-dot text-[#B4B0FF]'
+                  : 'border-outline-nav text-nav-active-label hover:border-borderHi hover:text-on-surface'
               }`}
             >
-              <Settings className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+              <Settings className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             </Link>
           </div>
         </div>
         {demoMode ? <DemoBanner /> : null}
       </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-6 pt-3 pb-[calc(96px+env(safe-area-inset-bottom))]">
+      <main className="w-full max-w-[1440px] 2xl:max-w-[1680px] mx-auto flex-1 px-4 sm:px-6 lg:px-8 pt-5 pb-[calc(96px+env(safe-area-inset-bottom))] sm:pb-[calc(112px+env(safe-area-inset-bottom))]">
         {children}
       </main>
 
       {exitToast ? (
         <div
           role="status"
-          className="fixed bottom-[calc(88px+env(safe-area-inset-bottom))] left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-surface border border-outline-nav px-4 py-2 text-12 text-on-surface"
+          className="fixed bottom-[calc(88px+env(safe-area-inset-bottom))] left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-[8px] bg-surface border border-borderHi px-4 py-2 text-12 text-on-surface"
         >
           Tekan sekali lagi untuk keluar
         </div>
       ) : null}
 
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center pb-[calc(16px+env(safe-area-inset-bottom))]">
+      <div className="fixed bottom-4 inset-x-0 z-40 flex justify-center px-3 sm:px-4 pb-[env(safe-area-inset-bottom)] pointer-events-none">
         <nav
           aria-label="Navigasi utama"
-          className="pointer-events-auto w-[92%] max-w-[420px] rounded-full bg-surface-media p-[3px]"
+          className="pointer-events-auto w-full max-w-[calc(100vw-24px)] sm:max-w-md rounded-full bg-[#111318]/95 backdrop-blur-md border border-[#2D3142] p-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.65)]"
         >
-          <div className="grid grid-cols-5 h-[50px] rounded-full bg-surface-nav border border-outline-nav">
+          <div className="relative grid grid-cols-5 items-center">
+            {activeTabIndex >= 0 ? (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 w-1/5 rounded-full bg-[#635BFF]/18 border border-[#635BFF]/45 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                style={{ transform: `translateX(${String(activeTabIndex * 100)}%)` }}
+              />
+            ) : null}
+
             {NAV_TABS.map((tab) => {
               const Icon = tab.icon;
               return (
@@ -170,29 +181,23 @@ export function AppShell({ children }: AppShellProps) {
                   to={tab.to}
                   end={tab.to === '/'}
                   className={({ isActive }) =>
-                    `relative flex min-h-[48px] flex-col items-center justify-center gap-[2px] rounded-full px-1 text-10 transition-colors duration-200 ease-out hover:bg-white/[0.08] focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2 ${
+                    `relative z-10 flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[10px] sm:text-[11px] transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2 ${
                       isActive
-                        ? 'text-nav-active-label font-semibold'
-                        : 'text-on-surface-muted font-medium'
+                        ? 'text-[#F3F4F6] font-semibold'
+                        : 'text-[#8A8F9E] font-medium hover:text-[#F3F4F6]'
                     }`
                   }
                 >
                   {({ isActive }) => (
                     <>
                       <Icon
-                        className={`h-5 w-5 shrink-0 ${
-                          isActive ? 'text-nav-active-icon' : 'text-on-surface-muted'
+                        className={`h-4 w-4 shrink-0 transition-colors duration-200 ${
+                          isActive ? 'text-[#F3F4F6]' : 'text-[#8A8F9E]'
                         }`}
                         strokeWidth={1.75}
                         aria-hidden="true"
                       />
-                      <span className="truncate leading-[14px]">{tab.label}</span>
-                      {isActive ? (
-                        <span
-                          aria-hidden="true"
-                          className="h-1 w-1 rounded-full bg-nav-active-dot"
-                        />
-                      ) : null}
+                      <span className="max-w-full truncate leading-tight">{tab.label}</span>
                     </>
                   )}
                 </NavLink>

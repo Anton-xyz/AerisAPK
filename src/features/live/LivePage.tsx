@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { evaluateDeviceStatus, evaluateFreshness, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
-import type { CellData, Phase, PtcMode } from '@/data/schema';
+import type { CellData, Phase } from '@/data/schema';
 import { publishMqttCommand, type MqttCommand } from '@/data/sources/mqtt';
 import { useThrottledValue } from '@/data/useThrottledValue';
 import {
@@ -10,6 +10,7 @@ import {
   ErrorState,
   OverlappingAreaChart,
   Panel,
+  PhaseIndicator,
   Skeleton,
   StatusPill,
   TrendArea,
@@ -28,7 +29,7 @@ function formatCellSubtitle(cell: CellData | null): string | undefined {
   return parts.join(' · ');
 }
 
-const CYCLE_COOLDOWN_MS: number = 100_000;
+const CYCLE_COOLDOWN_MS: number = 0;
 const COOLDOWN_STORAGE_KEY = 'aeris_cycle_cmd_cooldown_until';
 let memoryCooldownUntilMs = 0;
 
@@ -64,46 +65,6 @@ const COMMAND_BUTTONS: ReadonlyArray<{ cmd: MqttCommand; label: string }> = [
   { cmd: 'reset', label: 'Reset' },
 ];
 
-type PtcCommand = Extract<MqttCommand, 'ptc_on' | 'ptc_off' | 'ptc_auto'>;
-
-const PTC_BUTTONS: ReadonlyArray<{
-  cmd: PtcCommand;
-  label: string;
-  feedback: string;
-}> = [
-  {
-    cmd: 'ptc_on',
-    label: 'PTC ON',
-    feedback: 'Perintah "ptc_on" terkirim. PTC Heater diaktifkan (proteksi cut-off ≥ 90 °C).',
-  },
-  {
-    cmd: 'ptc_off',
-    label: 'PTC OFF',
-    feedback: 'Perintah "ptc_off" terkirim. PTC Heater dimatikan.',
-  },
-  {
-    cmd: 'ptc_auto',
-    label: 'Mode Auto',
-    feedback: 'Perintah "ptc_auto" terkirim. PTC Heater kembali ke mode otomatis.',
-  },
-];
-
-function formatPtcModeBadge(mode: PtcMode | undefined): {
-  label: string;
-  classes: string;
-} {
-  switch (mode) {
-    case 'manual_on':
-      return { label: 'MANUAL ON', classes: 'bg-warning/10 text-warning' };
-    case 'manual_off':
-      return { label: 'MANUAL OFF', classes: 'bg-white/[0.06] text-on-surface-muted' };
-    case 'auto':
-      return { label: 'AUTO', classes: 'bg-info/10 text-info' };
-    default:
-      return { label: '—', classes: 'bg-white/[0.04] text-on-surface-muted' };
-  }
-}
-
 type RangeMinutes = 1 | 5 | 15;
 
 function sliceByWindow(
@@ -125,18 +86,29 @@ function sliceByWindow(
 }
 
 const CYCLE_ORDER: ReadonlyArray<Phase> = [
-  'idle',
   'capture',
-  'isolation',
   'regeneration',
+  'isolation',
   'harvest',
+  'idle',
 ];
 
 function formatPhaseName(phase: Phase | undefined): string {
   if (!phase || phase === 'unknown') return '—';
-  if (phase === 'regeneration') return 'Regen';
-  if (phase === 'fault') return 'Fault';
-  return phase.charAt(0).toUpperCase() + phase.slice(1);
+  switch (phase) {
+    case 'capture':
+      return 'Absorb';
+    case 'regeneration':
+      return 'Regen';
+    case 'isolation':
+      return 'Pendinginan';
+    case 'harvest':
+      return 'Harvest';
+    case 'idle':
+      return 'Istirahat';
+    case 'fault':
+      return 'Fault';
+  }
 }
 
 function getCycleQueue(
@@ -171,9 +143,6 @@ export function LivePage() {
   const [cooldownUntilMs, setCooldownUntilMs] = useState<number>(() => readCooldownUntilMs());
   const [cmdFeedback, setCmdFeedback] = useState<string | null>(null);
   const [cmdError, setCmdError] = useState<string | null>(null);
-  const [sendingPtcCmd, setSendingPtcCmd] = useState<PtcCommand | null>(null);
-  const [ptcFeedback, setPtcFeedback] = useState<string | null>(null);
-  const [ptcError, setPtcError] = useState<string | null>(null);
 
   const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
   const dataSource = useLiveStore((s) => s.dataSource);
@@ -324,10 +293,10 @@ export function LivePage() {
               onClick={() => {
                 setRangeMin(m);
               }}
-              className={`min-h-[48px] rounded-full px-4 text-12 tabular-nums transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2 ${
+              className={`min-h-[36px] rounded-[8px] px-3.5 text-12 tabular-nums transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2 ${
                 rangeMin === m
-                  ? 'bg-nav-active-dot text-surface-nav font-semibold'
-                  : 'bg-surface text-on-surface-muted font-medium hover:text-on-surface hover:bg-white/[0.08]'
+                  ? 'btn-violet-gradient text-[#FFFFFF] font-semibold'
+                  : 'bg-surface border border-outline-nav text-nav-active-label font-medium hover:text-on-surface hover:border-borderHi'
               }`}
             >
               {String(m)} mnt
@@ -354,414 +323,352 @@ export function LivePage() {
         </div>
       ) : (
         <>
-          {/* Hero: Grafik suhu DHT22 di crown */}
-          <Panel
-            title="Suhu Udara Crown (DHT22)"
-            rightSlot={
-              <span className="text-11 text-on-surface-muted">Geser untuk detail</span>
-            }
-          >
-            <CrownTempChart
-              timestamps={envTempSlice.timestamps}
-              values={envTempSlice.values}
-              height={220}
-            />
-          </Panel>
-
-          {/* Kartu per metrik */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <WidgetCard
-              label="CO₂ Udara"
-              value={envSlot.data?.co2_valid ? envSlot.data.co2_ppm : null}
-              unit="ppm"
-              decimals={0}
-              size="default"
-              status={envSlot.invalid ? 'invalid' : co2Freshness.state}
-              ageLabel={co2Freshness.ageLabel}
-              subtitle={
-                envSlot.data?.cycle_count !== undefined
-                  ? `Siklus #${String(envSlot.data.cycle_count)}`
-                  : undefined
-              }
-            >
-              <TrendArea
-                timestamps={co2Slice.timestamps}
-                values={co2Slice.values}
-                label="CO₂"
-                unit="ppm"
-                height={125}
-                compact
-              />
-            </WidgetCard>
-
-            <WidgetCard
-              label="Kelembaban Udara"
-              value={envSlot.data?.dht_valid ? envSlot.data.humidity_rh : null}
-              unit="%RH"
-              decimals={1}
-              size="default"
-              status={envSlot.invalid ? 'invalid' : dhtFreshness.state}
-              ageLabel={dhtFreshness.ageLabel}
-            >
-              <TrendArea
-                timestamps={rhSlice.timestamps}
-                values={rhSlice.values}
-                label="RH"
-                unit="%RH"
-                strokeColor={COLORS.ok}
-                height={125}
-                compact
-              />
-            </WidgetCard>
-
-            {/* Diagram gabungan Suhu Cell_01 & Cell_02 dalam 1 kesatuan */}
-            <Panel
-              title="Suhu Cell_01 & Cell_02"
-              className="md:col-span-2"
-              rightSlot={
-                <span className="text-11 text-on-surface-muted">Geser untuk detail</span>
-              }
-            >
-              <div className="flex flex-col gap-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="flex items-center justify-between gap-2 rounded-card bg-bg px-3.5 py-2.5">
-                    <div className="flex flex-col min-w-0">
-                      <span className="text-11 text-on-surface-muted">Cell_01</span>
-                      <span className="text-20 font-semibold tabular-nums text-on-surface">
-                        {c1Slot.data?.sensor_status === 'valid' &&
-                        c1Slot.data.temperature_c !== null
-                          ? `${c1Slot.data.temperature_c.toFixed(1)} °C`
-                          : '—'}
-                      </span>
-                      {formatCellSubtitle(c1Slot.data) ? (
-                        <span className="text-11 text-on-surface-muted truncate">
-                          {formatCellSubtitle(c1Slot.data)}
-                        </span>
-                      ) : null}
-                    </div>
-                    <StatusPill
-                      status={
-                        c1Slot.invalid
-                          ? 'fault'
-                          : c1Freshness.state === 'fresh'
-                            ? 'ok'
-                            : c1Freshness.state === 'stale'
-                              ? 'warn'
-                              : 'offline'
-                      }
-                      label={c1Freshness.ageLabel ?? (c1Slot.invalid ? 'Invalid' : undefined)}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 rounded-card bg-bg px-3.5 py-2.5">
-                    <div className="flex flex-col min-w-0">
-                      <span className="text-11 text-on-surface-muted">Cell_02</span>
-                      <span className="text-20 font-semibold tabular-nums text-on-surface">
-                        {c2Slot.data?.sensor_status === 'valid' &&
-                        c2Slot.data.temperature_c !== null
-                          ? `${c2Slot.data.temperature_c.toFixed(1)} °C`
-                          : '—'}
-                      </span>
-                      {formatCellSubtitle(c2Slot.data) ? (
-                        <span className="text-11 text-on-surface-muted truncate">
-                          {formatCellSubtitle(c2Slot.data)}
-                        </span>
-                      ) : null}
-                    </div>
-                    <StatusPill
-                      status={
-                        c2Slot.invalid
-                          ? 'fault'
-                          : c2Freshness.state === 'fresh'
-                            ? 'ok'
-                            : c2Freshness.state === 'stale'
-                              ? 'warn'
-                              : 'offline'
-                      }
-                      label={c2Freshness.ageLabel ?? (c2Slot.invalid ? 'Invalid' : undefined)}
-                    />
-                  </div>
-                </div>
-
-                <OverlappingAreaChart
-                  primary={{
-                    label: 'Cell_01',
-                    unit: '°C',
-                    color: COLORS.info,
-                    timestamps: c1Slice.timestamps,
-                    values: c1Slice.values,
-                    currentValue:
-                      c1Slot.data?.sensor_status === 'valid' ? c1Slot.data.temperature_c : null,
-                  }}
-                  secondary={{
-                    label: 'Cell_02',
-                    unit: '°C',
-                    color: COLORS.success,
-                    timestamps: c2Slice.timestamps,
-                    values: c2Slice.values,
-                    currentValue:
-                      c2Slot.data?.sensor_status === 'valid' ? c2Slot.data.temperature_c : null,
-                  }}
-                  height={190}
-                  emptyText="Menunggu data suhu Cell_01 & Cell_02 realtime..."
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 xl:gap-4 items-start">
+            <div className="xl:col-span-8 flex flex-col gap-3.5 min-w-0">
+              {/* Hero: Grafik suhu DHT22 di crown */}
+              <Panel
+                title="Suhu Udara Crown (DHT22)"
+                rightSlot={
+                  <span className="text-[16px] font-bold tabular-nums text-on-surface">
+                    {envSlot.data?.dht_valid && envSlot.data.temperature_c !== null
+                      ? `${envSlot.data.temperature_c.toFixed(1)} °C`
+                      : '—'}
+                  </span>
+                }
+              >
+                <CrownTempChart
+                  timestamps={envTempSlice.timestamps}
+                  values={envTempSlice.values}
+                  height={200}
                 />
-              </div>
-            </Panel>
-          </div>
-
-          <WidgetCard
-            label="Tekanan"
-            value={pressureStatus === 'valid' ? pSlot.data?.pressure_kpa : null}
-            unit="kPa"
-            decimals={2}
-            size="default"
-            status={pSlot.invalid ? 'invalid' : pFreshness.state}
-            ageLabel={pFreshness.ageLabel}
-            subtitle={
-              pressureStatus === 'not_installed'
-                ? 'Sensor belum dipasang pada prototipe T2'
-                : pSlot.data
-                  ? [
-                      pSlot.data.pressure_mbar !== undefined && pSlot.data.pressure_mbar !== null
-                        ? `${String(pSlot.data.pressure_mbar)} mbar`
-                        : null,
-                      pSlot.data.pump_on !== undefined
-                        ? `Pompa: ${pSlot.data.pump_on ? 'ON' : 'OFF'}`
-                        : null,
-                      pSlot.data.valve_open !== undefined
-                        ? `Katup: ${pSlot.data.valve_open ? 'Buka' : 'Tutup'}`
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ') || undefined
-                  : undefined
-            }
-          >
-            {pressureStatus === 'not_installed' ? null : (
-              <TrendArea
-                timestamps={pSlice.timestamps}
-                values={pSlice.values}
-                label="Tekanan"
-                unit="kPa"
-                height={125}
-                compact
-              />
-            )}
-          </WidgetCard>
-
-          {/* Kontrol Siklus */}
-          {(() => {
-            const cooldownSec =
-              cooldownUntilMs > nowMs ? Math.ceil((cooldownUntilMs - nowMs) / 1000) : 0;
-            const activePhase = systemSlot.data?.phase_summary ?? c1Slot.data?.phase;
-            const queue = getCycleQueue(
-              activePhase,
-              c1PhaseHistory,
-              devStatus.freshness === 'offline',
-            );
-            const cycleNum = envSlot.data?.cycle_count;
-
-            return (
-              <Panel
-                title="Kontrol Siklus"
-                rightSlot={
-                  <StatusPill
-                    status={
-                      cooldownSec > 0
-                        ? 'warn'
-                        : dataSource === 'mqtt' && mqttClientConnected
-                          ? 'ok'
-                          : 'offline'
-                    }
-                    label={
-                      cooldownSec > 0
-                        ? `Cooldown ${String(cooldownSec)} dtk`
-                        : dataSource === 'mqtt'
-                          ? mqttClientConnected
-                            ? 'Siap'
-                            : 'Terputus'
-                          : 'Mode pasif'
-                    }
-                  />
-                }
-              >
-                <div className="flex flex-col gap-3">
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-card bg-bg p-3 flex flex-col items-center gap-1 min-w-0">
-                      <span className="text-11 text-on-surface-muted">Sebelumnya</span>
-                      <span className="text-15 font-medium text-on-surface-muted truncate">
-                        {queue.prev}
-                      </span>
-                    </div>
-
-                    <div className="rounded-card bg-bg p-3 flex flex-col items-center gap-1 min-w-0">
-                      <div className="flex items-center gap-1">
-                        <span
-                          className="h-1.5 w-1.5 rounded-full bg-nav-active-dot shrink-0"
-                          aria-hidden="true"
-                        />
-                        <span className="text-11 text-nav-active-dot font-medium">
-                          {cycleNum !== undefined ? `Terkini · #${String(cycleNum)}` : 'Terkini'}
-                        </span>
-                      </div>
-                      <span className="text-15 font-semibold text-on-surface truncate">
-                        {queue.current}
-                      </span>
-                    </div>
-
-                    <div className="rounded-card bg-bg p-3 flex flex-col items-center gap-1 min-w-0">
-                      <span className="text-11 text-on-surface-muted">Selanjutnya</span>
-                      <span className="text-15 font-medium text-on-surface truncate">
-                        {queue.next}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {COMMAND_BUTTONS.map(({ cmd, label }) => (
-                      <Button
-                        key={cmd}
-                        variant={cmd === 'start' ? 'primary' : 'secondary'}
-                        className="min-h-[48px]"
-                        disabled={
-                          dataSource !== 'mqtt' ||
-                          !mqttClientConnected ||
-                          sendingCmd !== null ||
-                          cooldownSec > 0
-                        }
-                        onClick={() => {
-                          if (sendingCmd !== null || Date.now() < readCooldownUntilMs()) {
-                            return;
-                          }
-                          setSendingCmd(cmd);
-                          setCmdFeedback(null);
-                          setCmdError(null);
-                          void publishMqttCommand(cmd)
-                            .then(() => {
-                              if (CYCLE_COOLDOWN_MS > 0) {
-                                const nextUntil = Date.now() + CYCLE_COOLDOWN_MS;
-                                writeCooldownUntilMs(nextUntil);
-                                setCooldownUntilMs(nextUntil);
-                                setCmdFeedback(
-                                  `Perintah "${cmd}" terkirim. Cooldown ${String(Math.ceil(CYCLE_COOLDOWN_MS / 1000))} detik aktif.`,
-                                );
-                              } else {
-                                setCmdFeedback(`Perintah "${cmd}" terkirim.`);
-                              }
-                            })
-                            .catch((err: unknown) => {
-                              setCmdError(
-                                err instanceof Error ? err.message : 'Gagal mengirim perintah.',
-                              );
-                            })
-                            .finally(() => {
-                              setSendingCmd(null);
-                            });
-                        }}
-                      >
-                        {sendingCmd === cmd
-                          ? 'Mengirim...'
-                          : cooldownSec > 0
-                            ? `${label} (${String(cooldownSec)}s)`
-                            : label}
-                      </Button>
-                    ))}
-                  </div>
-                  {cmdFeedback ? (
-                    <p className="text-11 text-success tabular-nums" role="status">
-                      {cmdFeedback}
-                    </p>
-                  ) : null}
-                  {cmdError ? (
-                    <p className="text-11 text-error" role="alert">
-                      {cmdError}
-                    </p>
-                  ) : null}
-                </div>
               </Panel>
-            );
-          })()}
 
-          {/* Kontrol Manual PTC Heater */}
-          {(() => {
-            const ptcOn = systemSlot.data?.ptc_on ?? c1Slot.data?.heater_on;
-            const ptcMode = systemSlot.data?.ptc_mode;
-            const ptcPin = systemSlot.data?.ptc_pin ?? 7;
-            const modeBadge = formatPtcModeBadge(ptcMode);
+              {/* Kartu per metrik */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 min-w-0">
+                <WidgetCard
+                  label="CO₂ Udara"
+                  value={envSlot.data?.co2_valid ? envSlot.data.co2_ppm : null}
+                  unit="ppm"
+                  decimals={0}
+                  size="default"
+                  status={envSlot.invalid ? 'invalid' : co2Freshness.state}
+                  ageLabel={co2Freshness.ageLabel}
+                  subtitle={
+                    envSlot.data?.cycle_count !== undefined
+                      ? `Siklus #${String(envSlot.data.cycle_count)}`
+                      : undefined
+                  }
+                >
+                  <TrendArea
+                    timestamps={co2Slice.timestamps}
+                    values={co2Slice.values}
+                    label="CO₂"
+                    unit="ppm"
+                    strokeColor={COLORS.brandPurple}
+                    height={110}
+                    compact
+                  />
+                </WidgetCard>
 
-            return (
-              <Panel
-                title={`PTC Heater (Relay Ch 1 · GPIO ${String(ptcPin)})`}
-                rightSlot={
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className={`inline-flex items-center rounded-sm px-2 py-0.5 text-11 font-medium whitespace-nowrap ${modeBadge.classes}`}
-                    >
-                      {modeBadge.label}
-                    </span>
-                    <StatusPill
-                      status={ptcOn === true ? 'ok' : 'offline'}
-                      label={ptcOn === true ? 'ON' : ptcOn === false ? 'OFF' : '—'}
+                <WidgetCard
+                  label="Kelembapan Udara"
+                  value={envSlot.data?.dht_valid ? envSlot.data.humidity_rh : null}
+                  unit="%RH"
+                  decimals={1}
+                  size="default"
+                  status={envSlot.invalid ? 'invalid' : dhtFreshness.state}
+                  ageLabel={dhtFreshness.ageLabel}
+                >
+                  <TrendArea
+                    timestamps={rhSlice.timestamps}
+                    values={rhSlice.values}
+                    label="RH"
+                    unit="%RH"
+                    strokeColor={COLORS.info}
+                    height={110}
+                    compact
+                  />
+                </WidgetCard>
+
+                {/* Diagram gabungan Suhu Cell_01 & Cell_02 */}
+                <Panel
+                  title="Suhu Cell_01 & Cell_02"
+                  className="sm:col-span-2"
+                  rightSlot={
+                    <div className="flex items-center gap-3 text-11 sm:text-12 tabular-nums">
+                      <span className="text-nav-active-label">
+                        Cell_01{' '}
+                        <strong className="text-info">
+                          {c1Slot.data?.sensor_status === 'valid' &&
+                          c1Slot.data.temperature_c !== null
+                            ? `${c1Slot.data.temperature_c.toFixed(1)} °C`
+                            : '—'}
+                        </strong>
+                      </span>
+                      <span className="text-nav-active-label">
+                        Cell_02{' '}
+                        <strong className="text-[#9A96FF]">
+                          {c2Slot.data?.sensor_status === 'valid' &&
+                          c2Slot.data.temperature_c !== null
+                            ? `${c2Slot.data.temperature_c.toFixed(1)} °C`
+                            : '—'}
+                        </strong>
+                      </span>
+                    </div>
+                  }
+                >
+                  <div className="flex flex-col gap-3 min-w-0">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-outline-nav border-b border-outline-nav pb-2.5">
+                      <div className="flex items-center justify-between gap-2 pb-2 sm:pb-0 sm:pr-3 min-w-0">
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-11 text-on-surface-muted">Cell_01</span>
+                          {formatCellSubtitle(c1Slot.data) ? (
+                            <span className="text-11 text-nav-active-label truncate">
+                              {formatCellSubtitle(c1Slot.data)}
+                            </span>
+                          ) : null}
+                        </div>
+                        <StatusPill
+                          status={
+                            c1Slot.invalid
+                              ? 'fault'
+                              : c1Freshness.state === 'fresh'
+                                ? 'ok'
+                                : c1Freshness.state === 'stale'
+                                  ? 'warn'
+                                  : 'offline'
+                          }
+                          label={c1Freshness.ageLabel ?? (c1Slot.invalid ? 'Invalid' : undefined)}
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2 sm:pt-0 sm:pl-3 min-w-0">
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-11 text-on-surface-muted">Cell_02</span>
+                          {formatCellSubtitle(c2Slot.data) ? (
+                            <span className="text-11 text-nav-active-label truncate">
+                              {formatCellSubtitle(c2Slot.data)}
+                            </span>
+                          ) : null}
+                        </div>
+                        <StatusPill
+                          status={
+                            c2Slot.invalid
+                              ? 'fault'
+                              : c2Freshness.state === 'fresh'
+                                ? 'ok'
+                                : c2Freshness.state === 'stale'
+                                  ? 'warn'
+                                  : 'offline'
+                          }
+                          label={c2Freshness.ageLabel ?? (c2Slot.invalid ? 'Invalid' : undefined)}
+                        />
+                      </div>
+                    </div>
+
+                    <OverlappingAreaChart
+                      primary={{
+                        label: 'Cell_01',
+                        unit: '°C',
+                        color: COLORS.info,
+                        timestamps: c1Slice.timestamps,
+                        values: c1Slice.values,
+                        currentValue:
+                          c1Slot.data?.sensor_status === 'valid' ? c1Slot.data.temperature_c : null,
+                      }}
+                      secondary={{
+                        label: 'Cell_02',
+                        unit: '°C',
+                        color: COLORS.brandPurple,
+                        timestamps: c2Slice.timestamps,
+                        values: c2Slice.values,
+                        currentValue:
+                          c2Slot.data?.sensor_status === 'valid' ? c2Slot.data.temperature_c : null,
+                      }}
+                      height={180}
+                      emptyText="Menunggu data suhu Cell_01 & Cell_02 realtime..."
                     />
                   </div>
-                }
-              >
-                <div className="flex flex-col gap-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {PTC_BUTTONS.map(({ cmd, label, feedback }) => (
-                      <Button
-                        key={cmd}
-                        variant={cmd === 'ptc_on' ? 'primary' : 'secondary'}
-                        className="min-h-[48px]"
-                        disabled={
-                          dataSource !== 'mqtt' ||
-                          !mqttClientConnected ||
-                          sendingPtcCmd !== null
+                </Panel>
+              </div>
+            </div>
+
+            <div className="xl:col-span-4 flex flex-col gap-3.5 min-w-0">
+              {/* Kontrol Siklus */}
+              {(() => {
+                const cooldownSec =
+                  cooldownUntilMs > nowMs ? Math.ceil((cooldownUntilMs - nowMs) / 1000) : 0;
+                const activePhase = systemSlot.data?.phase_summary ?? c1Slot.data?.phase;
+                const queue = getCycleQueue(
+                  activePhase,
+                  c1PhaseHistory,
+                  devStatus.freshness === 'offline',
+                );
+                const cycleNum = envSlot.data?.cycle_count;
+
+                return (
+                  <Panel
+                    title="Kontrol Siklus"
+                    rightSlot={
+                      <StatusPill
+                        status={
+                          cooldownSec > 0
+                            ? 'warn'
+                            : dataSource === 'mqtt' && mqttClientConnected
+                              ? 'ok'
+                              : 'offline'
                         }
-                        onClick={() => {
-                          if (sendingPtcCmd !== null) return;
-                          setSendingPtcCmd(cmd);
-                          setPtcFeedback(null);
-                          setPtcError(null);
-                          void publishMqttCommand(cmd)
-                            .then(() => {
-                              setPtcFeedback(feedback);
-                            })
-                            .catch((err: unknown) => {
-                              setPtcError(
-                                err instanceof Error
-                                  ? err.message
-                                  : 'Gagal mengirim perintah PTC.',
-                              );
-                            })
-                            .finally(() => {
-                              setSendingPtcCmd(null);
-                            });
-                        }}
-                      >
-                        {sendingPtcCmd === cmd ? 'Mengirim...' : label}
-                      </Button>
-                    ))}
-                  </div>
+                        label={
+                          cooldownSec > 0
+                            ? `Cooldown ${String(cooldownSec)} dtk`
+                            : dataSource === 'mqtt'
+                              ? mqttClientConnected
+                                ? 'Siap'
+                                : 'Terputus'
+                              : 'Mode pasif'
+                        }
+                      />
+                    }
+                  >
+                    <div className="flex flex-col gap-3.5">
+                      <div className="grid grid-cols-3 divide-x divide-outline-nav text-center">
+                        <div className="px-2 flex flex-col items-center gap-0.5 min-w-0">
+                          <span className="text-11 text-on-surface-muted">Sebelumnya</span>
+                          <span className="text-13 font-semibold text-nav-active-label truncate max-w-full">
+                            {queue.prev}
+                          </span>
+                        </div>
 
-                  <p className="text-11 text-on-surface-muted">
-                    Proteksi suhu otomatis: PTC Heater tetap cut-off jika suhu sel ≥ 90 °C.
-                  </p>
+                        <div className="px-2 flex flex-col items-center gap-0.5 min-w-0">
+                          <span className="text-11 text-[#9A96FF] font-semibold">
+                            {cycleNum !== undefined ? `Terkini · #${String(cycleNum)}` : 'Terkini'}
+                          </span>
+                          <span className="text-15 font-bold text-on-surface truncate max-w-full">
+                            {queue.current}
+                          </span>
+                        </div>
 
-                  {ptcFeedback ? (
-                    <p className="text-11 text-success" role="status">
-                      {ptcFeedback}
-                    </p>
-                  ) : null}
-                  {ptcError ? (
-                    <p className="text-11 text-error" role="alert">
-                      {ptcError}
-                    </p>
-                  ) : null}
-                </div>
-              </Panel>
-            );
-          })()}
+                        <div className="px-2 flex flex-col items-center gap-0.5 min-w-0">
+                          <span className="text-11 text-on-surface-muted">Selanjutnya</span>
+                          <span className="text-13 font-semibold text-nav-active-label truncate max-w-full">
+                            {queue.next}
+                          </span>
+                        </div>
+                      </div>
+
+                      <PhaseIndicator
+                        phase={devStatus.freshness === 'offline' ? 'unknown' : (activePhase ?? 'unknown')}
+                      />
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-2.5">
+                        {COMMAND_BUTTONS.map(({ cmd, label }) => (
+                          <Button
+                            key={cmd}
+                            variant={cmd === 'start' ? 'primary' : 'secondary'}
+                            className="min-h-[44px]"
+                            disabled={
+                              dataSource !== 'mqtt' ||
+                              !mqttClientConnected ||
+                              sendingCmd !== null ||
+                              cooldownSec > 0
+                            }
+                            onClick={() => {
+                              if (sendingCmd !== null || Date.now() < readCooldownUntilMs()) {
+                                return;
+                              }
+                              setSendingCmd(cmd);
+                              setCmdFeedback(null);
+                              setCmdError(null);
+                              void publishMqttCommand(cmd)
+                                .then(() => {
+                                  if (CYCLE_COOLDOWN_MS > 0) {
+                                    const nextUntil = Date.now() + CYCLE_COOLDOWN_MS;
+                                    writeCooldownUntilMs(nextUntil);
+                                    setCooldownUntilMs(nextUntil);
+                                    setCmdFeedback(
+                                      `Perintah "${cmd}" terkirim. Cooldown ${String(Math.ceil(CYCLE_COOLDOWN_MS / 1000))} detik aktif.`,
+                                    );
+                                  } else {
+                                    setCmdFeedback(`Perintah "${cmd}" terkirim.`);
+                                  }
+                                })
+                                .catch((err: unknown) => {
+                                  setCmdError(
+                                    err instanceof Error ? err.message : 'Gagal mengirim perintah.',
+                                  );
+                                })
+                                .finally(() => {
+                                  setSendingCmd(null);
+                                });
+                            }}
+                          >
+                            {sendingCmd === cmd
+                              ? 'Mengirim...'
+                              : cooldownSec > 0
+                                ? `${label} (${String(cooldownSec)}s)`
+                                : label}
+                          </Button>
+                        ))}
+                      </div>
+                      {cmdFeedback ? (
+                        <p className="text-11 text-success tabular-nums" role="status">
+                          {cmdFeedback}
+                        </p>
+                      ) : null}
+                      {cmdError ? (
+                        <p className="text-11 text-error" role="alert">
+                          {cmdError}
+                        </p>
+                      ) : null}
+                    </div>
+                  </Panel>
+                );
+              })()}
+
+              {pressureStatus === 'not_installed' ? (
+                <section className="aeris-card px-4 py-3.5 flex items-center justify-between gap-2">
+                  <span className="text-12 font-semibold text-on-surface">Tekanan</span>
+                  <span className="text-11 text-on-surface-muted">Belum dipasang</span>
+                </section>
+              ) : (
+                <WidgetCard
+                  label="Tekanan"
+                  value={pressureStatus === 'valid' ? pSlot.data?.pressure_kpa : null}
+                  unit="kPa"
+                  decimals={2}
+                  size="default"
+                  status={pSlot.invalid ? 'invalid' : pFreshness.state}
+                  ageLabel={pFreshness.ageLabel}
+                  subtitle={
+                    pSlot.data
+                      ? [
+                          pSlot.data.pressure_mbar !== undefined && pSlot.data.pressure_mbar !== null
+                            ? `${String(pSlot.data.pressure_mbar)} mbar`
+                            : null,
+                          pSlot.data.pump_on !== undefined
+                            ? `Pompa: ${pSlot.data.pump_on ? 'ON' : 'OFF'}`
+                            : null,
+                          pSlot.data.valve_open !== undefined
+                            ? `Katup: ${pSlot.data.valve_open ? 'Buka' : 'Tutup'}`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || undefined
+                      : undefined
+                  }
+                >
+                  <TrendArea
+                    timestamps={pSlice.timestamps}
+                    values={pSlice.values}
+                    label="Tekanan"
+                    unit="kPa"
+                    height={110}
+                    compact
+                  />
+                </WidgetCard>
+              )}
+            </div>
+          </div>
         </>
       )}
     </div>

@@ -27,8 +27,8 @@ export function RangeBar({
   const span = max > min ? max - min : 1;
   const pct = hasValue ? Math.max(0, Math.min(100, ((value - min) / span) * 100)) : 0;
 
-  let fillColor: string = COLORS.info;
-  let dotColor: string = COLORS.info;
+  let fillColor: string = COLORS.brandPurple;
+  let dotColor: string = COLORS.brandPurple;
   if (hasValue) {
     if (faultAbove !== undefined && value >= faultAbove) {
       fillColor = COLORS.error;

@@ -59,23 +59,22 @@ function AuthenticatedRoutes() {
 }
 
 function RootGate() {
-  const initialized = useAuthStore((s) => s.initialized);
+  const authLoading = useAuthStore((s) => s.authLoading);
   const user = useAuthStore((s) => s.user);
-  const dataSource = useLiveStore((s) => s.dataSource);
 
-  if (dataSource === 'firebase' && !initialized) {
+  if (authLoading) {
     return (
-      <main className="min-h-screen w-full bg-ink-950 flex items-center justify-center p-4">
-        <div className="w-full max-w-sm rounded border border-line bg-ink-900 p-4 flex flex-col gap-3">
+      <main className="min-h-screen w-full bg-bg text-on-surface flex items-center justify-center p-6">
+        <div className="w-full max-w-sm aeris-card p-6 flex flex-col gap-3">
           <Skeleton height={16} className="max-w-[140px]" />
-          <Skeleton height={38} />
-          <Skeleton height={38} />
+          <Skeleton height={44} />
+          <Skeleton height={44} />
         </div>
       </main>
     );
   }
 
-  if (dataSource === 'firebase' && !user) {
+  if (!user) {
     return <LoginScreen />;
   }
 

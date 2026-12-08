@@ -45,8 +45,9 @@ export function DevicesPage() {
     <div className="flex flex-col gap-4">
       <h1 className="text-20 font-semibold text-on-surface">Device</h1>
 
-      {/* Tambah Device (inline) */}
-      <Panel title="Tambah Device">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 lg:gap-4 items-start">
+        {/* Tambah Device (inline) */}
+        <Panel title="Tambah Device" className="lg:col-span-5">
         <form onSubmit={handleAdd} className="flex flex-col gap-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="flex flex-col gap-1">
@@ -62,12 +63,12 @@ export function DevicesPage() {
                   setDraftId(e.target.value);
                 }}
                 placeholder="Contoh: B5ED20"
-                className="min-h-[48px] rounded-card bg-bg px-3.5 py-2.5 text-13 text-on-surface placeholder:text-on-surface-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
+                className="min-h-[42px] rounded-[8px] bg-bg border border-borderHi px-3 py-2 text-12 text-on-surface placeholder:text-on-surface-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
               />
             </label>
 
             <label className="flex flex-col gap-1">
-              <span className="text-11 text-on-surface-muted">Nama / Label (opsional)</span>
+              <span className="text-11 text-on-surface-muted">Label (opsional)</span>
               <input
                 type="text"
                 value={draftLabel}
@@ -75,7 +76,7 @@ export function DevicesPage() {
                   setDraftLabel(e.target.value);
                 }}
                 placeholder="Contoh: Lab Utama"
-                className="min-h-[48px] rounded-card bg-bg px-3.5 py-2.5 text-13 text-on-surface placeholder:text-on-surface-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
+                className="min-h-[42px] rounded-[8px] bg-bg border border-borderHi px-3 py-2 text-12 text-on-surface placeholder:text-on-surface-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
               />
             </label>
           </div>
@@ -86,44 +87,42 @@ export function DevicesPage() {
             </p>
           ) : null}
 
-          <Button type="submit" variant="primary" className="min-h-[48px] w-full sm:w-auto sm:self-start">
+          <Button type="submit" variant="primary" className="min-h-[44px] w-full sm:w-auto sm:self-start">
             <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             <span>Tambah Device</span>
           </Button>
         </form>
       </Panel>
 
-      {/* Daftar Device */}
-      <Panel title={`Daftar Device (${String(devices.length)})`}>
+        {/* Daftar Device */}
+        <Panel title={`Daftar Device (${String(devices.length)})`} className="lg:col-span-7">
         {devices.length === 0 ? (
           <EmptyState
             title="Belum ada device"
             description="Tambahkan Device ID di atas untuk mulai memantau perangkat AERIS T2."
           />
         ) : (
-          <div className="flex flex-col gap-2.5">
+          <div className="divide-y divide-outline-nav">
             {devices.map((dev) => {
               const isActive = dev.id === activeDeviceId;
               return (
                 <div
                   key={dev.id}
-                  className={`flex flex-wrap items-center justify-between gap-3 rounded-card bg-bg px-3.5 py-3 ${
-                    isActive ? 'border border-nav-active-dot/60' : ''
-                  }`}
+                  className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <Cpu
-                      className={`h-5 w-5 shrink-0 ${
-                        isActive ? 'text-nav-active-dot' : 'text-on-surface-muted'
+                      className={`h-4 w-4 shrink-0 ${
+                        isActive ? 'text-[#9A96FF]' : 'text-on-surface-muted'
                       }`}
                       strokeWidth={1.75}
                       aria-hidden="true"
                     />
                     <div className="flex flex-col min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 flex-wrap tabular-nums">
                         <span className="text-13 font-semibold text-on-surface">{dev.id}</span>
                         {dev.label ? (
-                          <span className="text-12 text-on-surface-muted truncate">{dev.label}</span>
+                          <span className="text-12 text-on-surface-muted truncate">· {dev.label}</span>
                         ) : null}
                       </div>
                       <span className="text-11 text-on-surface-muted">
@@ -174,7 +173,8 @@ export function DevicesPage() {
             })}
           </div>
         )}
-      </Panel>
+        </Panel>
+      </div>
     </div>
   );
 }

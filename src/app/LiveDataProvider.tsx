@@ -3,11 +3,8 @@ import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { useAuthStore } from '@/data/authStore';
 import { useBackfillStore } from '@/data/backfillStore';
-import { firebaseServices } from '@/data/firebase';
 import { setFreshnessClockPaused } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
-import { demoSource } from '@/data/sources/demo';
-import { firebaseSource } from '@/data/sources/firebase';
 import { mqttSource } from '@/data/sources/mqtt';
 
 export interface LiveDataProviderProps {
@@ -89,25 +86,13 @@ export function LiveDataProvider({ children }: LiveDataProviderProps) {
     setFreshnessClockPaused(!appActive);
   }, [appActive]);
 
-  // Attach active data source only while app is active in foreground and deviceId is confirmed
+  // Attach active MQTT data source only while app is active in foreground, deviceId confirmed, and user authenticated
   useEffect(() => {
-    if (!appActive || !deviceIdConfirmed) {
+    if (!appActive || !deviceIdConfirmed || !user) {
       return;
     }
 
-    if (dataSource === 'demo') {
-      return demoSource.start(deviceId);
-    }
-
-    if (dataSource === 'mqtt') {
-      return mqttSource.start(deviceId);
-    }
-
-    if (!firebaseServices.configured || !user) {
-      return;
-    }
-
-    return firebaseSource.start(deviceId);
+    return mqttSource.start(deviceId);
   }, [appActive, dataSource, deviceId, deviceIdConfirmed, retryNonce, user]);
 
   return <>{children}</>;

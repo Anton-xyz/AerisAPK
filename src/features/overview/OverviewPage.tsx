@@ -32,8 +32,20 @@ const IsolatedTowerViewer = memo(function IsolatedTowerViewer({
 
 function formatPhaseLabel(phase: Phase | undefined): string {
   if (!phase || phase === 'unknown') return '—';
-  if (phase === 'regeneration') return 'Regen';
-  return phase.charAt(0).toUpperCase() + phase.slice(1);
+  switch (phase) {
+    case 'capture':
+      return 'Absorb';
+    case 'regeneration':
+      return 'Regen';
+    case 'isolation':
+      return 'Pendinginan';
+    case 'harvest':
+      return 'Harvest';
+    case 'idle':
+      return 'Istirahat';
+    case 'fault':
+      return 'Fault';
+  }
 }
 
 export function OverviewPage() {
@@ -165,83 +177,79 @@ export function OverviewPage() {
   }
 
   return (
-    <div className="flex flex-col">
-      {isLoading ? (
-        <div className="mt-3">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 lg:gap-4 items-stretch">
+      <div className="lg:col-span-7 flex flex-col gap-3.5 min-w-0">
+        {isLoading ? (
           <Skeleton height={210} />
-        </div>
-      ) : (
-        <section
-          className="aeris-card mt-3 p-4"
-          aria-label="Live grafik suhu udara di crown dan suhu cell"
-        >
-          <OverlappingAreaChart
-            primary={{
-              label: 'Suhu Crown',
-              unit: '°C',
-              color: COLORS.info,
-              timestamps: series.envTemp.timestamps,
-              values: series.envTemp.values,
-              currentValue: crownTempVal,
-            }}
-            secondary={{
-              label: 'Suhu Cell',
-              unit: '°C',
-              color: COLORS.navActiveDot,
-              timestamps: cellSeriesForOverview.timestamps,
-              values: cellSeriesForOverview.values,
-              currentValue: sorbenTemp,
-            }}
-            height={176}
-            emptyText="Menunggu data suhu Crown & Cell realtime..."
-          />
-        </section>
-      )}
+        ) : (
+          <section
+            className="aeris-card p-4 min-w-0"
+            aria-label="Live grafik suhu udara di crown dan suhu cell"
+          >
+            <OverlappingAreaChart
+              primary={{
+                label: 'Suhu Crown',
+                unit: '°C',
+                color: COLORS.info,
+                timestamps: series.envTemp.timestamps,
+                values: series.envTemp.values,
+                currentValue: crownTempVal,
+              }}
+              secondary={{
+                label: 'Suhu Cell',
+                unit: '°C',
+                color: COLORS.brandPurple,
+                timestamps: cellSeriesForOverview.timestamps,
+                values: cellSeriesForOverview.values,
+                currentValue: sorbenTemp,
+              }}
+              height={196}
+              emptyText="Menunggu data suhu Crown & Cell realtime..."
+            />
+          </section>
+        )}
 
-      {listenerError ? (
-        <div className="mt-4">
+        {listenerError ? (
           <ErrorState
             message={listenerError}
             onRetry={() => {
               retryConnection();
             }}
           />
-        </div>
-      ) : null}
+        ) : null}
 
-      {/* §4.3 Kartu Status (16px below logo) */}
-      <div className="mt-4">
+        {/* Kartu Status */}
         {isLoading ? (
-          <Skeleton height={132} />
+          <Skeleton height={116} />
         ) : (
-          <section className="aeris-card p-4 flex flex-col items-center">
-            <div className="grid w-full grid-cols-3 gap-2 text-center">
-              <div className="flex flex-col items-center gap-2 min-w-0">
-                <div className="flex items-center justify-center gap-1">
-                  <Thermometer className="h-4 w-4 text-info shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                  <span className="text-12 font-normal text-on-surface">Temp</span>
+          <section className="aeris-card px-3 sm:px-4 py-4 flex flex-col items-center min-w-0">
+            <div className="grid w-full grid-cols-3 divide-x divide-outline-nav text-center">
+              <div className="flex flex-col items-center gap-1 px-1.5 sm:px-2 min-w-0">
+                <div className="flex items-center justify-center gap-1 text-on-surface-muted">
+                  <Thermometer className="h-3.5 w-3.5 text-info shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="text-10 sm:text-11">Temp</span>
                 </div>
-                <span className="text-20 font-semibold tabular-nums text-on-surface truncate">
+                <span className="text-[16px] sm:text-[19px] font-bold tabular-nums text-on-surface truncate">
                   {envTempDisplay}
                 </span>
               </div>
 
-              <div className="flex flex-col items-center gap-2 min-w-0">
-                <div className="flex items-center justify-center gap-1">
-                  <RefreshCw className="h-4 w-4 text-info shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                  <span className="text-12 font-normal text-on-surface">Phase</span>
+              <div className="flex flex-col items-center gap-1 px-1.5 sm:px-2 min-w-0">
+                <div className="flex items-center justify-center gap-1 text-on-surface-muted">
+                  <RefreshCw className="h-3.5 w-3.5 text-[#9A96FF] shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="text-10 sm:text-11">Phase</span>
                 </div>
-                <span className="text-20 font-semibold text-on-surface truncate">
+                <span className="text-[16px] sm:text-[19px] font-bold text-[#9A96FF] truncate max-w-full">
                   {phaseDisplay}
                 </span>
               </div>
 
-              <div className="flex flex-col items-center gap-2 min-w-0">
-                <div className="flex items-center justify-center gap-1">
-                  <LoaderCircle className="h-4 w-4 text-info shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                  <span className="text-12 font-normal text-on-surface">Status</span>
+              <div className="flex flex-col items-center gap-1 px-1.5 sm:px-2 min-w-0">
+                <div className="flex items-center justify-center gap-1 text-on-surface-muted">
+                  <LoaderCircle className="h-3.5 w-3.5 text-success shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="text-10 sm:text-11">Status</span>
                 </div>
-                <span className={`text-20 font-semibold truncate ${statusColorClass}`}>
+                <span className={`text-[16px] sm:text-[19px] font-bold truncate ${statusColorClass}`}>
                   {statusText}
                 </span>
               </div>
@@ -249,7 +257,7 @@ export function OverviewPage() {
 
             <Link
               to="/live"
-              className="mt-3 inline-flex min-h-[48px] min-w-[48px] items-center justify-center px-3 text-11 font-normal text-link transition-opacity duration-150 hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
+              className="mt-2 inline-flex min-h-[36px] items-center justify-center px-3 text-11 font-medium text-link transition-opacity duration-150 hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
             >
               Show live graph
             </Link>
@@ -257,9 +265,9 @@ export function OverviewPage() {
         )}
       </div>
 
-      {/* §3, §4.4, §4.5 Metric Column + 3D Viewer (40px below Status Card) */}
-      <div className="mt-10 flex items-stretch gap-6">
-        <div className="w-[112px] sm:w-[140px] shrink-0 flex flex-col gap-4">
+      {/* Metric Column + 3D Viewer */}
+      <div className="lg:col-span-5 grid grid-cols-1 md:grid-cols-[200px_1fr] lg:flex lg:flex-col gap-3.5 min-w-0 items-stretch">
+        <div className="grid grid-cols-3 md:flex md:flex-col lg:grid lg:grid-cols-3 gap-2 sm:gap-3">
           {isLoading ? (
             <>
               <Skeleton height={80} />
@@ -268,32 +276,32 @@ export function OverviewPage() {
             </>
           ) : (
             <>
-              <div className="aeris-card min-h-[80px] p-3 flex flex-col items-center justify-center gap-2 text-center">
-                <div className="flex items-center justify-center gap-1">
-                  <Layers className="h-4 w-4 text-info shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                  <span className="text-12 font-normal text-on-surface">Cell</span>
+              <div className="aeris-card min-h-[76px] p-2.5 sm:p-3 flex flex-col items-center justify-center gap-1 text-center min-w-0">
+                <div className="flex items-center justify-center gap-1 text-on-surface-muted">
+                  <Layers className="h-3.5 w-3.5 text-info shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="text-10 sm:text-11 truncate">Cell</span>
                 </div>
-                <span className="text-20 font-semibold tabular-nums text-on-surface">
+                <span className="text-[17px] sm:text-20 font-bold tabular-nums text-on-surface">
                   {cellCountDisplay}
                 </span>
               </div>
 
-              <div className="aeris-card min-h-[80px] p-3 flex flex-col items-center justify-center gap-2 text-center">
-                <div className="flex items-center justify-center gap-1">
-                  <Thermometer className="h-4 w-4 text-info shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                  <span className="text-12 font-normal text-on-surface truncate">Sorben Temp</span>
+              <div className="aeris-card min-h-[76px] p-2.5 sm:p-3 flex flex-col items-center justify-center gap-1 text-center min-w-0">
+                <div className="flex items-center justify-center gap-1 text-on-surface-muted max-w-full">
+                  <Thermometer className="h-3.5 w-3.5 text-[#9A96FF] shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="text-10 sm:text-11 truncate">Sorben</span>
                 </div>
-                <span className="text-20 font-semibold tabular-nums text-on-surface">
+                <span className="text-[17px] sm:text-20 font-bold tabular-nums text-on-surface">
                   {sorbenTempDisplay}
                 </span>
               </div>
 
-              <div className="aeris-card min-h-[80px] p-3 flex flex-col items-center justify-center gap-2 text-center">
-                <div className="flex items-center justify-center gap-1">
-                  <Wind className="h-4 w-4 text-info shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                  <span className="text-12 font-normal text-on-surface">CO₂ ppm</span>
+              <div className="aeris-card min-h-[76px] p-2.5 sm:p-3 flex flex-col items-center justify-center gap-1 text-center min-w-0">
+                <div className="flex items-center justify-center gap-1 text-on-surface-muted">
+                  <Wind className="h-3.5 w-3.5 text-info shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="text-10 sm:text-11 truncate">CO₂ ppm</span>
                 </div>
-                <span className="text-20 font-semibold tabular-nums text-on-surface">
+                <span className="text-[17px] sm:text-20 font-bold tabular-nums text-on-surface">
                   {co2Display}
                 </span>
               </div>
@@ -301,9 +309,9 @@ export function OverviewPage() {
           )}
         </div>
 
-        <div className="relative flex-1 min-w-0">
+        <div className="relative flex-1 min-w-0 w-full min-h-[260px] rounded-[10px] bg-bg border border-outline-nav overflow-hidden">
           <Suspense fallback={<Skeleton height={272} />}>
-            <IsolatedTowerViewer heightClassName="h-[272px] sm:h-[320px]" />
+            <IsolatedTowerViewer heightClassName="w-full h-[260px] sm:h-[320px] lg:h-full lg:min-h-[300px]" />
           </Suspense>
           <button
             type="button"
@@ -311,7 +319,7 @@ export function OverviewPage() {
               setFullscreen3D(true);
             }}
             aria-label="Layar penuh model 3D"
-            className="absolute right-2 top-2 z-10 inline-flex h-12 w-12 items-center justify-center rounded-full bg-surface-nav/80 text-on-surface transition-colors duration-150 hover:bg-white/[0.12] focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
+            className="absolute right-2 top-2 z-10 inline-flex h-10 w-10 items-center justify-center rounded-[8px] bg-surface/90 border border-outline-nav text-on-surface transition-colors duration-150 hover:border-borderHi focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
           >
             <Maximize2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -319,7 +327,7 @@ export function OverviewPage() {
       </div>
 
       {warnings.length > 0 ? (
-        <section className="aeris-card mt-6 p-4 flex flex-col gap-2">
+        <section className="aeris-card lg:col-span-12 p-4 flex flex-col gap-2 min-w-0">
           <h2 className="text-12 font-semibold text-on-surface">Peringatan Aktif</h2>
           <ul className="flex flex-col gap-1.5">
             {warnings.map((w, idx) => (

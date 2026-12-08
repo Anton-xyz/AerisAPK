@@ -1,12 +1,3 @@
-import {
-  AlertTriangle,
-  CheckCircle2,
-  MinusCircle,
-  OctagonAlert,
-  WifiOff,
-  type LucideIcon,
-} from 'lucide-react';
-
 export type StatusKind = 'ok' | 'warn' | 'fault' | 'offline' | 'not_installed';
 
 export interface StatusPillProps {
@@ -16,47 +7,46 @@ export interface StatusPillProps {
 }
 
 interface StatusConfig {
-  icon: LucideIcon;
   defaultLabel: string;
-  classes: string;
+  dotClass: string;
+  textClass: string;
 }
 
 const STATUS_MAP: Record<StatusKind, StatusConfig> = {
   ok: {
-    icon: CheckCircle2,
     defaultLabel: 'Online',
-    classes: 'bg-success/10 text-success',
+    dotClass: 'bg-success',
+    textClass: 'text-success',
   },
   warn: {
-    icon: AlertTriangle,
     defaultLabel: 'Stale',
-    classes: 'bg-warning/10 text-warning',
+    dotClass: 'bg-warning',
+    textClass: 'text-warning',
   },
   fault: {
-    icon: OctagonAlert,
     defaultLabel: 'Fault',
-    classes: 'bg-error/10 text-error',
+    dotClass: 'bg-error',
+    textClass: 'text-error',
   },
   offline: {
-    icon: WifiOff,
     defaultLabel: 'Offline',
-    classes: 'bg-white/[0.04] text-on-surface-muted',
+    dotClass: 'bg-on-surface-muted',
+    textClass: 'text-nav-active-label',
   },
   not_installed: {
-    icon: MinusCircle,
     defaultLabel: 'Belum dipasang',
-    classes: 'bg-white/[0.04] text-on-surface-muted',
+    dotClass: 'bg-on-surface-muted',
+    textClass: 'text-on-surface-muted',
   },
 };
 
 export function StatusPill({ status, label, className = '' }: StatusPillProps) {
   const cfg = STATUS_MAP[status];
-  const Icon = cfg.icon;
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-11 font-medium whitespace-nowrap ${cfg.classes} ${className}`}
+      className={`inline-flex items-center gap-1.5 text-11 font-medium whitespace-nowrap ${cfg.textClass} ${className}`}
     >
-      <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+      <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${cfg.dotClass}`} aria-hidden="true" />
       <span>{label ?? cfg.defaultLabel}</span>
     </span>
   );
