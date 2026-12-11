@@ -201,7 +201,7 @@ export function CrownTempChart({
           style={{ height: svgH }}
           className="flex items-center justify-center rounded-card bg-bg px-4 text-center text-12 text-on-surface-muted"
         >
-          Menunggu data suhu DHT22 realtime dari perangkat IoT...
+          Menunggu data suhu udara sekitar dari alat...
         </div>
       ) : (
         <>

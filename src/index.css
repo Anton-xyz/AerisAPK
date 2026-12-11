@@ -49,17 +49,17 @@
   --color-on-surface: #f3f4f6;
   --color-on-surface-muted: #525666;
   --color-nav-active-label: #8a8f9e;
-  --color-nav-active-icon: #9a96ff;
-  --color-nav-active-dot: #635bff;
-  --color-link: #9a96ff;
+  --color-nav-active-icon: #93c5fd;
+  --color-nav-active-dot: #2563eb;
+  --color-link: #93c5fd;
 
   /* Semantic & brand */
   --color-info: #38bdf8;
   --color-success: #10b981;
   --color-warning: #f59e0b;
   --color-error: #ef4444;
-  --color-brand-purple: #635bff;
-  --color-brand-blue: #4f6ef7;
+  --color-brand-purple: #2563eb;
+  --color-brand-blue: #1e3a8a;
 
   /* Shape & space */
   --radius-card: 10px;
@@ -84,9 +84,9 @@
   --text-hi: #f3f4f6;
   --text-mid: #8a8f9e;
   --text-lo: #525666;
-  --violet-700: #4f6ef7;
-  --violet-500: #635bff;
-  --violet-300: #9a96ff;
+  --violet-700: #1e3a8a;
+  --violet-500: #2563eb;
+  --violet-300: #93c5fd;
   --ok: #10b981;
   --warn: #f59e0b;
   --fault: #ef4444;
@@ -115,15 +115,93 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .aeris-min-h-screen {
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .aeris-overflow-clip {
+    overflow-x: hidden;
+    overflow-x: clip;
+  }
+
   .aeris-card {
     border: 1px solid var(--color-outline-nav);
     border-radius: var(--radius-card);
     background-color: var(--color-surface);
     box-shadow: none;
+    transition:
+      border-color 300ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 300ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  @media (hover: hover) {
+    .aeris-card:hover {
+      border-color: rgba(255, 255, 255, 0.14);
+      background-color: #131620;
+    }
+  }
+
+  .aeris-liquid-glass-dock {
+    position: relative;
+    background: linear-gradient(
+      165deg,
+      rgba(255, 255, 255, 0.09) 0%,
+      rgba(255, 255, 255, 0.02) 45%,
+      rgba(12, 14, 22, 0.22) 100%
+    );
+    backdrop-filter: blur(22px) saturate(210%) brightness(1.08);
+    -webkit-backdrop-filter: blur(22px) saturate(210%) brightness(1.08);
+    box-shadow:
+      inset 0 1px 0.5px rgba(255, 255, 255, 0.28),
+      inset 0 -1px 1px rgba(99, 91, 255, 0.25),
+      0 20px 44px -8px rgba(0, 0, 0, 0.8),
+      0 4px 16px rgba(99, 91, 255, 0.12);
+  }
+
+  .aeris-liquid-glass-dock::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    padding: 1px;
+    background: linear-gradient(
+      145deg,
+      rgba(255, 255, 255, 0.45) 0%,
+      rgba(255, 255, 255, 0.06) 35%,
+      rgba(255, 255, 255, 0.02) 65%,
+      rgba(124, 118, 255, 0.38) 100%
+    );
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+  }
+
+  @supports not ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
+    .aeris-liquid-glass-dock {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .aeris-liquid-glass-dock::before {
+      display: none;
+    }
+  }
+
+  .aeris-liquid-glass-pill {
+    background:
+      radial-gradient(90% 55% at 50% 0%, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0) 100%),
+      radial-gradient(100% 90% at 50% 100%, rgba(99, 91, 255, 0.34) 0%, rgba(79, 110, 247, 0.08) 70%, transparent 100%),
+      rgba(255, 255, 255, 0.06);
+    box-shadow:
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.55),
+      inset 0 -1.5px 2px rgba(99, 91, 255, 0.45),
+      0 8px 20px -2px rgba(0, 0, 0, 0.55),
+      0 0 18px rgba(99, 91, 255, 0.22);
   }
 
   .btn-violet-gradient {
-    background: linear-gradient(135deg, #635bff 0%, #4f6ef7 100%);
+    background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
   }
 
   @keyframes aeris-skeleton {
@@ -142,15 +220,61 @@
 
   @keyframes value-flash {
     0% {
-      opacity: 0.45;
+      opacity: 0.65;
+      transform: translateY(3px);
     }
     100% {
       opacity: 1;
+      transform: translateY(0);
     }
   }
 
   .animate-value-flash {
-    animation: value-flash 150ms cubic-bezier(0.2, 0, 0, 1) 1;
+    animation: value-flash 220ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+  }
+
+  @keyframes aeris-page-enter {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.992);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .animate-aeris-page {
+    animation: aeris-page-enter 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @keyframes aeris-card-enter {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.992);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .animate-aeris-card {
+    animation: aeris-card-enter 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @keyframes aeris-live-breath {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.45;
+    }
+  }
+
+  .animate-live-breath {
+    animation: aeris-live-breath 2.4s ease-in-out infinite;
   }
 
   .uplot {

@@ -18,12 +18,12 @@ export function Button({
   const variantClass =
     variant === 'primary'
       ? 'btn-violet-gradient text-[#FFFFFF] font-semibold hover:brightness-110 active:brightness-95'
-      : 'bg-[#161922] border border-borderHi text-on-surface font-medium hover:bg-[#1C202B] active:bg-[#222634]';
+      : 'bg-[#161922] border border-borderHi text-on-surface font-medium hover:bg-[#1C202B] hover:border-[#3A3F54] active:bg-[#222634]';
 
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center gap-2 rounded-[8px] transition-all duration-150 ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2 disabled:opacity-[0.38] disabled:pointer-events-none ${sizeClass} ${variantClass} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-[8px] transition-[transform,filter,background-color,border-color] duration-150 ease-out active:scale-[0.97] focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2 disabled:opacity-[0.38] disabled:pointer-events-none ${sizeClass} ${variantClass} ${className}`}
       {...rest}
     >
       {children}

@@ -14,15 +14,15 @@ const config: Config = {
       'on-surface': '#F3F4F6',
       'on-surface-muted': '#525666',
       'nav-active-label': '#8A8F9E',
-      'nav-active-icon': '#9A96FF',
-      'nav-active-dot': '#635BFF',
-      link: '#9A96FF',
+      'nav-active-icon': '#93C5FD',
+      'nav-active-dot': '#2563EB',
+      link: '#93C5FD',
       info: '#38BDF8',
       success: '#10B981',
       warning: '#F59E0B',
       error: '#EF4444',
-      'brand-purple': '#635BFF',
-      'brand-blue': '#4F6EF7',
+      'brand-purple': '#2563EB',
+      'brand-blue': '#1E3A8A',
       // Compatibility aliases mapped to Minimal Hardware Console tokens
       ink: {
         950: '#0A0B0E',
@@ -38,9 +38,9 @@ const config: Config = {
         lo: '#525666',
       },
       violet: {
-        700: '#4F6EF7',
-        500: '#635BFF',
-        300: '#9A96FF',
+        700: '#1E3A8A',
+        500: '#2563EB',
+        300: '#93C5FD',
       },
       ok: '#10B981',
       warn: '#F59E0B',
@@ -71,7 +71,7 @@ const config: Config = {
     },
     extend: {
       backgroundImage: {
-        'metallic-violet': 'linear-gradient(115deg, #2E2F8F 0%, #5B5FE6 50%, #A9ABFF 100%)',
+        'metallic-violet': 'linear-gradient(135deg, #1E3A8A 0%, #2563EB 100%)',
       },
       transitionDuration: {
         150: '150ms',

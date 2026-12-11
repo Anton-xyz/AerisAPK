@@ -9,7 +9,12 @@ import { usePreferencesStore } from '@/data/preferencesStore';
 import { COLORS } from '@/design/tokens';
 import { resolvePartInfo, type PartInfo } from '@/features/cells/parts';
 import { applyCellVisualState } from '@/three/binding';
-import { disposeObject3D, isolateMaterials, loadOptimizedGlb } from '@/three/modelLoader';
+import {
+  applyTextureAnisotropy,
+  disposeObject3D,
+  isolateMaterials,
+  loadOptimizedGlb,
+} from '@/three/modelLoader';
 import { StudioLighting } from '@/three/StudioLighting';
 import { ViewportShell } from '@/three/ViewportShell';
 
@@ -34,6 +39,7 @@ interface CellSceneProps {
   resetSignal: number;
   selectedPart: PartInfo | null;
   lastInteractionMsRef: React.MutableRefObject<number>;
+  fpsRef: React.RefObject<HTMLSpanElement>;
   onSelectPart: (part: PartInfo | null) => void;
 }
 
@@ -45,13 +51,17 @@ function CellScene({
   resetSignal,
   selectedPart,
   lastInteractionMsRef,
+  fpsRef,
   onSelectPart,
 }: CellSceneProps) {
-  const { camera, invalidate } = useThree();
+  const { camera, gl } = useThree();
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const [modelRoot, setModelRoot] = useState<THREE.Group | null>(null);
   const basePosRef = useRef<Map<THREE.Object3D, THREE.Vector3>>(new Map());
   const explodeProgressRef = useRef(0);
+  const fpsFramesRef = useRef(0);
+  const fpsLastMsRef = useRef(performance.now());
+  const isResettingCamRef = useRef(false);
 
   const nowMs = useNowMs();
   const cellSlot = useLiveStore((s) => s[cellKey]);
@@ -97,6 +107,7 @@ function CellScene({
         return;
       }
       isolateMaterials(scene);
+      applyTextureAnisotropy(scene, gl);
 
       const baseMap = new Map<THREE.Object3D, THREE.Vector3>();
       scene.traverse((obj) => {
@@ -107,7 +118,6 @@ function CellScene({
       basePosRef.current = baseMap;
       loadedRoot = scene;
       setModelRoot(scene);
-      invalidate();
     });
 
     return () => {
@@ -116,17 +126,12 @@ function CellScene({
         disposeObject3D(loadedRoot);
       }
     };
-  }, [invalidate]);
+  }, [gl]);
 
   useEffect(() => {
     if (resetSignal === 0) return;
-    camera.position.copy(CELL_CAM_POS);
-    if (controlsRef.current) {
-      controlsRef.current.target.copy(CELL_CAM_TARGET);
-      controlsRef.current.update();
-    }
-    invalidate();
-  }, [resetSignal, camera, invalidate]);
+    isResettingCamRef.current = true;
+  }, [resetSignal]);
 
   useEffect(() => {
     if (!modelRoot) return;
@@ -136,12 +141,7 @@ function CellScene({
       freshness: cellFreshness.state,
       co2LedActive: co2Fresh,
     });
-    invalidate();
-  }, [modelRoot, cellSlot.data, cellFreshness.state, co2Fresh, invalidate]);
-
-  useEffect(() => {
-    invalidate();
-  }, [exploded, invalidate]);
+  }, [modelRoot, cellSlot.data, cellFreshness.state, co2Fresh]);
 
   const [autoRotate, setAutoRotate] = useState(false);
   useEffect(() => {
@@ -150,58 +150,68 @@ function CellScene({
       return;
     }
     const id = window.setInterval(() => {
-      const shouldRotate = Date.now() - lastInteractionMsRef.current > 8000;
-      setAutoRotate((prev) => {
-        if (prev !== shouldRotate && shouldRotate) invalidate();
-        return shouldRotate;
-      });
+      setAutoRotate(Date.now() - lastInteractionMsRef.current > 8000);
     }, 1000);
     return () => {
       window.clearInterval(id);
     };
-  }, [isVisible, lastInteractionMsRef, invalidate]);
+  }, [isVisible, lastInteractionMsRef]);
 
   const hasFault = cellSlot.data?.phase === 'fault' && cellFreshness.state === 'fresh';
 
-  // Battery-saving animation invalidation: autoRotate <= 24 fps, fault <= 4 fps
-  useEffect(() => {
-    if (!isVisible) return;
-    if (autoRotate) {
-      const id = window.setInterval(() => {
-        if (controlsRef.current) {
-          controlsRef.current.update();
-        }
-        invalidate();
-      }, 1000 / 24);
-      return () => {
-        window.clearInterval(id);
-      };
-    }
-    if (hasFault) {
-      const id = window.setInterval(() => {
-        invalidate();
-      }, 250);
-      return () => {
-        window.clearInterval(id);
-      };
-    }
-    return undefined;
-  }, [isVisible, hasFault, autoRotate, invalidate]);
-
   useFrame((state, delta) => {
-    if (!isVisible || !modelRoot) return;
+    if (!isVisible) return;
     const clampedDelta = Math.min(delta, 0.1);
 
+    if (isResettingCamRef.current) {
+      camera.position.set(
+        THREE.MathUtils.damp(camera.position.x, CELL_CAM_POS.x, 8, clampedDelta),
+        THREE.MathUtils.damp(camera.position.y, CELL_CAM_POS.y, 8, clampedDelta),
+        THREE.MathUtils.damp(camera.position.z, CELL_CAM_POS.z, 8, clampedDelta),
+      );
+      if (controlsRef.current) {
+        const t = controlsRef.current.target;
+        t.set(
+          THREE.MathUtils.damp(t.x, CELL_CAM_TARGET.x, 8, clampedDelta),
+          THREE.MathUtils.damp(t.y, CELL_CAM_TARGET.y, 8, clampedDelta),
+          THREE.MathUtils.damp(t.z, CELL_CAM_TARGET.z, 8, clampedDelta),
+        );
+        controlsRef.current.update();
+        if (
+          camera.position.distanceTo(CELL_CAM_POS) < 0.002 &&
+          t.distanceTo(CELL_CAM_TARGET) < 0.002
+        ) {
+          camera.position.copy(CELL_CAM_POS);
+          t.copy(CELL_CAM_TARGET);
+          controlsRef.current.update();
+          isResettingCamRef.current = false;
+        }
+      } else if (camera.position.distanceTo(CELL_CAM_POS) < 0.002) {
+        camera.position.copy(CELL_CAM_POS);
+        isResettingCamRef.current = false;
+      }
+    }
+
+    fpsFramesRef.current += 1;
+    const nowPerf = performance.now();
+    const elapsedMs = nowPerf - fpsLastMsRef.current;
+    if (elapsedMs >= 500) {
+      const fps = Math.round((fpsFramesRef.current * 1000) / elapsedMs);
+      if (fpsRef.current) {
+        fpsRef.current.textContent = `${String(fps)} FPS`;
+      }
+      fpsFramesRef.current = 0;
+      fpsLastMsRef.current = nowPerf;
+    }
+
+    if (!modelRoot) return;
+
     const targetProgress = exploded ? 1 : 0;
-    const curProgress = explodeProgressRef.current;
-    if (Math.abs(targetProgress - curProgress) > 0.002) {
-      const step = Math.min(1, clampedDelta / 0.4);
-      const next =
-        targetProgress > curProgress
-          ? Math.min(1, curProgress + step)
-          : Math.max(0, curProgress - step);
-      explodeProgressRef.current = next;
-      const eased = 1 - Math.pow(1 - next, 3);
+    const prevProgress = explodeProgressRef.current;
+    if (Math.abs(targetProgress - prevProgress) > 0.0005) {
+      const next = THREE.MathUtils.damp(prevProgress, targetProgress, 10, clampedDelta);
+      explodeProgressRef.current = Math.abs(targetProgress - next) < 0.0005 ? targetProgress : next;
+      const eased = 1 - Math.pow(1 - explodeProgressRef.current, 3);
 
       for (const [obj, basePos] of basePosRef.current.entries()) {
         const rule = CELL_EXPLODE_OFFSETS.find((r) => r.match.test(obj.name));
@@ -209,7 +219,6 @@ function CellScene({
           obj.position.set(basePos.x + rule.x * eased, basePos.y + rule.y * eased, basePos.z);
         }
       }
-      invalidate();
     }
 
     if (hasFault && cellSlot.data) {
@@ -233,7 +242,6 @@ function CellScene({
     lastInteractionMsRef.current = Date.now();
     const info = resolvePartInfo(e.object.name);
     onSelectPart(info);
-    invalidate();
   };
 
   return (
@@ -267,6 +275,8 @@ function CellScene({
         ref={controlsRef}
         makeDefault
         target={[CELL_CAM_TARGET.x, CELL_CAM_TARGET.y, CELL_CAM_TARGET.z]}
+        enableDamping
+        dampingFactor={0.07}
         enablePan={false}
         minDistance={0.28}
         maxDistance={1.15}
@@ -276,10 +286,8 @@ function CellScene({
         autoRotateSpeed={0.45}
         onStart={() => {
           lastInteractionMsRef.current = Date.now();
+          isResettingCamRef.current = false;
           setAutoRotate(false);
-        }}
-        onChange={() => {
-          invalidate();
         }}
       />
     </>
@@ -339,10 +347,30 @@ export function CellViewer({ cellKey = 'cell_01', heightClassName }: CellViewerP
       overlayBottomLeft={overlay}
       heightClassName={heightClassName}
     >
-      {({ isVisible, onUserInteract }) => (
+      {({ isVisible, onUserInteract, fpsRef }) => (
         <Canvas
-          frameloop="demand"
-          dpr={lowQuality ? 1 : [1, 1.5]}
+          frameloop={isVisible ? 'always' : 'never'}
+          dpr={
+            lowQuality
+              ? 1
+              : [
+                  1.25,
+                  Math.max(
+                    1.25,
+                    typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 2, 2) : 2,
+                  ),
+                ]
+          }
+          gl={{ antialias: true, powerPreference: 'high-performance' }}
+          onCreated={({ gl }) => {
+            gl.domElement.addEventListener(
+              'webglcontextlost',
+              (e) => {
+                e.preventDefault();
+              },
+              false,
+            );
+          }}
           camera={{
             position: [CELL_CAM_POS.x, CELL_CAM_POS.y, CELL_CAM_POS.z],
             fov: 38,
@@ -365,6 +393,7 @@ export function CellViewer({ cellKey = 'cell_01', heightClassName }: CellViewerP
             resetSignal={resetSignal}
             selectedPart={selectedPart}
             lastInteractionMsRef={lastInteractionMsRef}
+            fpsRef={fpsRef}
             onSelectPart={setSelectedPart}
           />
         </Canvas>

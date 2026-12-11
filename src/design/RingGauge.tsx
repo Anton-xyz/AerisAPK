@@ -80,7 +80,7 @@ export function RingGauge({
               strokeLinecap="round"
               strokeDasharray={circumference}
               strokeDashoffset={dashOffset}
-              className="transition-[stroke-dashoffset] duration-150 ease-out"
+              className="transition-[stroke-dashoffset] duration-[600ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
             />
           ) : null}
         </svg>

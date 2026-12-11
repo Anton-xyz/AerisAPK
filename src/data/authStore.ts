@@ -91,13 +91,14 @@ export const useAuthStore = create<AuthState>((set) => ({
     provider.setCustomParameters({ prompt: 'select_account' });
 
     try {
-      await setPersistence(auth, browserLocalPersistence);
-
       if (Capacitor.isNativePlatform()) {
+        await setPersistence(auth, browserLocalPersistence);
         await signInWithRedirect(auth, provider);
         return;
       }
 
+      // Panggil signInWithPopup langsung dalam user gesture sinkron (tanpa await sebelumnya)
+      // agar Safari iOS/macOS & iOS PWA tidak memblokir popup sebagai non-user-initiated.
       try {
         await signInWithPopup(auth, provider);
         set({ submitting: false });

@@ -7,6 +7,16 @@ export { LiveChart, type LiveChartProps, type LiveChartSeries } from '@/design/L
 export { Metric, type FreshnessState, type MetricProps } from '@/design/Metric';
 export { MiniBars, type MiniBarsProps } from '@/design/MiniBars';
 export {
+  LiveValue,
+  PageTransition,
+  ScrollReveal,
+  StaggerItem,
+  type LiveValueProps,
+  type PageTransitionProps,
+  type ScrollRevealProps,
+  type StaggerItemProps,
+} from '@/design/Motion';
+export {
   OverlappingAreaChart,
   type OverlappingAreaChartProps,
   type OverlappingSeriesInput,

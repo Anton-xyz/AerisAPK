@@ -35,7 +35,7 @@ const CellsPage = lazy(() => import('@/features/cells/CellsPage'));
 const HealthPage = lazy(() => import('@/features/health/HealthPage'));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
 const DevicesPage = lazy(() => import('@/features/devices/DevicesPage'));
-const MlPage = lazy(() => import('@/features/health/MlPage'));
+const BlockchainWalletPage = lazy(() => import('@/features/blockchain/BlockchainWalletPage'));
 const HistoryPage = lazy(() => import('@/features/history/HistoryPage'));
 
 function AuthenticatedRoutes() {
@@ -49,7 +49,8 @@ function AuthenticatedRoutes() {
           <Route path="/health" element={<HealthPage />} />
           <Route path="/devices" element={<DevicesPage />} />
           <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/ml" element={<MlPage />} />
+          <Route path="/blockchain" element={<BlockchainWalletPage />} />
+          <Route path="/ml" element={<Navigate to="/blockchain" replace />} />
           <Route path="/history" element={<HistoryPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

@@ -61,14 +61,14 @@ export function RangeBar({
         {hasValue ? (
           <>
             <div
-              className="h-full rounded-full transition-all duration-150"
+              className="h-full rounded-full transition-[width,background-color] duration-[600ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
               style={{
                 width: `${String(pct)}%`,
                 backgroundColor: fillColor,
               }}
             />
             <span
-              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-3.5 w-3.5 rounded-full border-2 border-bg"
+              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-3.5 w-3.5 rounded-full border-2 border-bg transition-[left,background-color] duration-[600ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
               style={{ left: `${String(pct)}%`, backgroundColor: dotColor }}
             />
           </>

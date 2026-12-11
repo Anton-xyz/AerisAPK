@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Cpu, ExternalLink, History, LogOut, User as UserIcon } from 'lucide-react';
+import { ExternalLink, History, Link2, LogOut, User as UserIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '@/data/authStore';
 import { useDeviceStore } from '@/data/deviceStore';
 import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
 import { publishMqttCommand } from '@/data/sources/mqtt';
-import { Button, Panel, StatusPill } from '@/design';
+import { Button, Panel, ScrollReveal, StatusPill } from '@/design';
 import { FRESHNESS_THRESHOLDS_MS } from '@/design/tokens';
 import { BackfillSettingsCard } from '@/features/backfill/BackfillStatus';
 import { WifiNetworkCard } from '@/features/settings/WifiNetworkCard';
@@ -89,6 +89,7 @@ export function SettingsPage() {
         <div className="flex flex-col gap-3.5 min-w-0">
           {/* Jaringan WiFi (Hotspot Setup & Status MQTT) */}
       <WifiNetworkCard
+        deviceId={deviceId}
         activeSsid={activeSsid}
         isOnline={isDeviceOnline}
         mqttReady={dataSource === 'mqtt' && mqttClientConnected}
@@ -114,11 +115,11 @@ export function SettingsPage() {
         </div>
 
         <div className="flex flex-col gap-3.5 min-w-0">
-      {/* Device ID */}
+      {/* Perangkat Target */}
       <Panel title="Perangkat Target">
         <form onSubmit={handleSaveDeviceId} className="flex flex-col sm:flex-row sm:items-end gap-2">
           <label className="flex-1 min-w-0 flex flex-col gap-1">
-            <span className="text-11 text-on-surface-muted">Device ID</span>
+            <span className="text-11 text-on-surface-muted">ID Perangkat</span>
             <input
               type="text"
               value={draftId}
@@ -134,17 +135,18 @@ export function SettingsPage() {
         </form>
       </Panel>
 
-      {/* Ambang Kesegaran (Read-Only) */}
-      <Panel title="Ambang Kesegaran Data" rightSlot={<StatusPill status="ok" label="Read-only" />}>
+      {/* Batas Status Data */}
+      <ScrollReveal>
+      <Panel title="Batas Status Data" rightSlot={<StatusPill status="ok" label="Info" />}>
         <div className="grid grid-cols-3 divide-x divide-outline-nav text-12 text-center">
           <div className="px-2">
-            <div className="text-success font-semibold">Fresh</div>
+            <div className="text-success font-semibold">Terbaru</div>
             <div className="text-on-surface font-semibold tabular-nums mt-0.5">
               &lt; {String(FRESHNESS_THRESHOLDS_MS.freshMaxMs / 1000)} dtk
             </div>
           </div>
           <div className="px-2">
-            <div className="text-warning font-semibold">Stale</div>
+            <div className="text-warning font-semibold">Data Lama</div>
             <div className="text-on-surface font-semibold tabular-nums mt-0.5">
               {String(FRESHNESS_THRESHOLDS_MS.freshMaxMs / 1000)}–
               {String(FRESHNESS_THRESHOLDS_MS.staleMaxMs / 1000)} dtk
@@ -159,19 +161,19 @@ export function SettingsPage() {
         </div>
       </Panel>
 
-      {/* Riwayat & ML */}
-      <Panel title="Data & Analitik">
+      {/* Riwayat & Carbon Blockchain */}
+      <Panel title="Riwayat & Carbon Blockchain">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <Link to="/history" className="block">
             <Button variant="secondary" className="w-full min-h-[48px] justify-start">
               <History className="h-4 w-4 text-info" strokeWidth={1.75} aria-hidden="true" />
-              <span>Riwayat &amp; Ekspor CSV</span>
+              <span>Riwayat &amp; Unduh Data</span>
             </Button>
           </Link>
-          <Link to="/ml" className="block">
+          <Link to="/blockchain" className="block">
             <Button variant="secondary" className="w-full min-h-[48px] justify-start">
-              <Cpu className="h-4 w-4 text-info" strokeWidth={1.75} aria-hidden="true" />
-              <span>Analitik ML (Penasihat)</span>
+              <Link2 className="h-4 w-4 text-info" strokeWidth={1.75} aria-hidden="true" />
+              <span>Carbon Blockchain</span>
             </Button>
           </Link>
         </div>
@@ -233,6 +235,7 @@ export function SettingsPage() {
           </a>
         </div>
       </Panel>
+      </ScrollReveal>
         </div>
       </div>
     </div>

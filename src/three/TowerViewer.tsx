@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { ContactShadows, Html, OrbitControls } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
@@ -9,25 +9,36 @@ import { usePreferencesStore } from '@/data/preferencesStore';
 import { StatusPill } from '@/design';
 import { COLORS } from '@/design/tokens';
 import { extractCellNumber, resolvePartInfo, type PartInfo } from '@/features/cells/parts';
-import { applyCellVisualState, applyT6ConceptDimming } from '@/three/binding';
-import { disposeObject3D, isolateMaterials, loadOptimizedGlb } from '@/three/modelLoader';
+import { applyCellVisualState, stackActiveCells } from '@/three/binding';
+import {
+  applyTextureAnisotropy,
+  disposeObject3D,
+  isolateMaterials,
+  loadOptimizedGlb,
+} from '@/three/modelLoader';
 import { StudioLighting } from '@/three/StudioLighting';
 import { ViewportShell } from '@/three/ViewportShell';
 
-const TOWER_EXPLODE_OFFSETS: Readonly<Record<string, number>> = {
-  footplate: -0.06,
-  base: 0,
-  cell_1: 0.12,
-  cell_2: 0.28,
-  cell_3: 0.44,
-  cell_4: 0.6,
-  cell_5: 0.76,
-  cell_6: 0.92,
-  crown: 1.12,
-};
+const ALL_STRUCTURAL_KEYS = [
+  'footplate',
+  'base',
+  'cell_1',
+  'cell_2',
+  'cell_3',
+  'cell_4',
+  'cell_5',
+  'cell_6',
+  'crown',
+] as const;
 
-const INITIAL_CAM_POS = new THREE.Vector3(1.15, 1.05, 1.45);
-const INITIAL_CAM_TARGET = new THREE.Vector3(0, 0.72, 0);
+const INITIAL_CAM_POS = new THREE.Vector3(0.85, 0.65, 1.05);
+const INITIAL_CAM_TARGET = new THREE.Vector3(0, 0.38, 0);
+
+function getHdDpr(lowQuality: boolean): number | [number, number] {
+  if (lowQuality) return 1;
+  const maxDpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 2, 2) : 2;
+  return [1.25, Math.max(1.25, maxDpr)];
+}
 
 interface TowerSceneProps {
   isVisible: boolean;
@@ -36,8 +47,11 @@ interface TowerSceneProps {
   resetSignal: number;
   selectedCell: number | null;
   selectedPart: PartInfo | null;
+  activeCellCount: number;
   lastInteractionMsRef: React.MutableRefObject<number>;
+  fpsRef: React.RefObject<HTMLSpanElement>;
   onSelect: (cellNum: number | null, part: PartInfo | null) => void;
+  onClearInvalidSelection: (maxActive: number) => void;
 }
 
 function TowerScene({
@@ -47,14 +61,25 @@ function TowerScene({
   resetSignal,
   selectedCell,
   selectedPart,
+  activeCellCount,
   lastInteractionMsRef,
+  fpsRef,
   onSelect,
+  onClearInvalidSelection,
 }: TowerSceneProps) {
-  const { camera, invalidate } = useThree();
+  const { camera, gl } = useThree();
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const [modelRoot, setModelRoot] = useState<THREE.Group | null>(null);
-  const basePositionsRef = useRef<Map<string, number>>(new Map());
+  const pristineYRef = useRef<Map<string, number>>(new Map());
+  const stackedBaseYRef = useRef<Map<string, number>>(new Map());
+  const explodeOffsetsRef = useRef<Record<string, number>>({});
   const explodeProgressRef = useRef<number>(0);
+  const camPosRef = useRef<THREE.Vector3>(INITIAL_CAM_POS.clone());
+  const camTargetRef = useRef<THREE.Vector3>(INITIAL_CAM_TARGET.clone());
+  const isResettingCamRef = useRef<boolean>(false);
+  const fpsFramesRef = useRef<number>(0);
+  const fpsLastMsRef = useRef<number>(performance.now());
+  const [labelTopY, setLabelTopY] = useState<number>(1.0);
   const [ringY, setRingY] = useState<number | null>(null);
 
   const nowMs = useNowMs();
@@ -101,7 +126,7 @@ function TowerScene({
       invalidPayload: env.invalid,
     }).state === 'fresh';
 
-  // Load & dispose aeris_m1.glb
+  // Load & dispose aeris_m1.glb once
   useEffect(() => {
     let active = true;
     let loadedRoot: THREE.Group | null = null;
@@ -112,19 +137,18 @@ function TowerScene({
         return;
       }
       isolateMaterials(scene);
-      applyT6ConceptDimming(scene);
+      applyTextureAnisotropy(scene, gl);
 
-      const map = new Map<string, number>();
-      for (const key of Object.keys(TOWER_EXPLODE_OFFSETS)) {
+      const pristineMap = new Map<string, number>();
+      for (const key of ALL_STRUCTURAL_KEYS) {
         const node = scene.getObjectByName(key);
         if (node) {
-          map.set(key, node.position.y);
+          pristineMap.set(key, node.position.y);
         }
       }
-      basePositionsRef.current = map;
+      pristineYRef.current = pristineMap;
       loadedRoot = scene;
       setModelRoot(scene);
-      invalidate();
     });
 
     return () => {
@@ -133,68 +157,106 @@ function TowerScene({
         disposeObject3D(loadedRoot);
       }
     };
-  }, [invalidate]);
+  }, [gl]);
 
-  // Reset camera on double-click / button
-  useEffect(() => {
-    if (resetSignal === 0) return;
-    camera.position.copy(INITIAL_CAM_POS);
-    if (controlsRef.current) {
-      controlsRef.current.target.copy(INITIAL_CAM_TARGET);
-      controlsRef.current.update();
-    }
-    invalidate();
-  }, [resetSignal, camera, invalidate]);
-
-  // Apply cell visual bindings when data changes
+  // Dynamically stack active cells & re-frame camera whenever activeCellCount changes
   useEffect(() => {
     if (!modelRoot) return;
+    const { stackedBaseY, explodeOffsets, compactBox } = stackActiveCells(
+      modelRoot,
+      pristineYRef.current,
+      activeCellCount,
+    );
+    stackedBaseYRef.current = stackedBaseY;
+    explodeOffsetsRef.current = explodeOffsets;
+
+    // Preserve current explode progress when count changes
+    const curEased = 1 - Math.pow(1 - explodeProgressRef.current, 3);
+    if (curEased > 0.001) {
+      for (const [key, offset] of Object.entries(explodeOffsets)) {
+        const node = modelRoot.getObjectByName(key);
+        const baseY = stackedBaseY.get(key);
+        if (node && baseY !== undefined) {
+          node.position.y = baseY + offset * curEased;
+        }
+      }
+    }
+
+    if (!compactBox.isEmpty()) {
+      const center = compactBox.getCenter(new THREE.Vector3());
+      const size = compactBox.getSize(new THREE.Vector3());
+      const dist = Math.max(size.y * 1.65, Math.max(size.x, size.z) * 2.1, 0.9);
+      const dir = new THREE.Vector3(0.58, 0.34, 0.74).normalize();
+      camTargetRef.current.copy(center);
+      camPosRef.current.copy(center).addScaledVector(dir, dist);
+      camera.position.copy(camPosRef.current);
+      if (controlsRef.current) {
+        controlsRef.current.target.copy(camTargetRef.current);
+        controlsRef.current.update();
+      }
+      setLabelTopY(compactBox.max.y + 0.12);
+    }
+
+    onClearInvalidSelection(activeCellCount);
+  }, [modelRoot, activeCellCount, camera, onClearInvalidSelection]);
+
+  // Reset camera smoothly on double-click / button
+  useEffect(() => {
+    if (resetSignal === 0) return;
+    isResettingCamRef.current = true;
+  }, [resetSignal]);
+
+  // Apply cell visual bindings when data or activeCellCount changes
+  useEffect(() => {
+    if (!modelRoot) return;
+    const c1Valid = cell01.data?.sensor_status === 'valid';
+    const c2Valid = cell02.data?.sensor_status === 'valid';
+
+    const slot1 = activeCellCount === 1 && !c1Valid && c2Valid ? cell02 : cell01;
+    const fresh1 = activeCellCount === 1 && !c1Valid && c2Valid ? c2Freshness : c1Freshness;
+
     applyCellVisualState(modelRoot, 'cell_1', {
-      phase: cell01.data?.phase ?? 'unknown',
-      temperatureC: cell01.data?.temperature_c ?? null,
-      freshness: c1Freshness.state,
+      phase: slot1.data?.phase ?? 'unknown',
+      temperatureC: slot1.data?.temperature_c ?? null,
+      freshness: fresh1.state,
       co2LedActive: co2Fresh,
     });
-    applyCellVisualState(modelRoot, 'cell_2', {
-      phase: cell02.data?.phase ?? 'unknown',
-      temperatureC: cell02.data?.temperature_c ?? null,
-      freshness: c2Freshness.state,
-      co2LedActive: co2Fresh,
-    });
-    invalidate();
+
+    if (activeCellCount >= 2) {
+      applyCellVisualState(modelRoot, 'cell_2', {
+        phase: cell02.data?.phase ?? 'unknown',
+        temperatureC: cell02.data?.temperature_c ?? null,
+        freshness: c2Freshness.state,
+        co2LedActive: co2Fresh,
+      });
+    }
   }, [
     modelRoot,
-    cell01.data,
-    cell02.data,
-    c1Freshness.state,
-    c2Freshness.state,
+    activeCellCount,
+    cell01,
+    cell02,
+    c1Freshness,
+    c2Freshness,
     co2Fresh,
-    invalidate,
   ]);
 
   // Update metallic ring position for selected cell
   useEffect(() => {
-    if (!modelRoot || (selectedCell !== 1 && selectedCell !== 2)) {
+    if (!modelRoot || selectedCell === null || selectedCell < 1 || selectedCell > activeCellCount) {
       setRingY(null);
       return;
     }
     const node = modelRoot.getObjectByName(`cell_${String(selectedCell)}`);
-    if (!node) {
+    if (!node || !node.visible) {
       setRingY(null);
       return;
     }
     const box = new THREE.Box3().setFromObject(node);
     const center = box.getCenter(new THREE.Vector3());
     setRingY(center.y);
-    invalidate();
-  }, [modelRoot, selectedCell, exploded, invalidate]);
+  }, [modelRoot, selectedCell, activeCellCount, exploded]);
 
-  // Kick off invalidation when explode state toggles
-  useEffect(() => {
-    invalidate();
-  }, [exploded, invalidate]);
-
-  // Idle > 8s auto-rotate check (lightweight 1s interval, only invalidates when idle)
+  // Idle > 8s auto-rotate check
   const [autoRotate, setAutoRotate] = useState(false);
   useEffect(() => {
     if (!isVisible) {
@@ -203,75 +265,85 @@ function TowerScene({
     }
     const id = window.setInterval(() => {
       const idleMs = Date.now() - lastInteractionMsRef.current;
-      const shouldRotate = idleMs > 8000;
-      setAutoRotate((prev) => {
-        if (prev !== shouldRotate && shouldRotate) {
-          invalidate();
-        }
-        return shouldRotate;
-      });
+      setAutoRotate(idleMs > 8000);
     }, 1000);
     return () => {
       window.clearInterval(id);
     };
-  }, [isVisible, lastInteractionMsRef, invalidate]);
+  }, [isVisible, lastInteractionMsRef]);
 
   const hasFault =
     (cell01.data?.phase === 'fault' && c1Freshness.state === 'fresh') ||
     (cell02.data?.phase === 'fault' && c2Freshness.state === 'fresh');
 
-  // Battery-saving animation invalidation: fan <= 24 fps, fault <= 4 fps, autoRotate <= 24 fps
-  // Stops completely when !isVisible
-  useEffect(() => {
-    if (!isVisible) return;
-    if (blowerMeasured === 'on' || autoRotate) {
-      const id = window.setInterval(() => {
-        if (autoRotate && controlsRef.current) {
-          controlsRef.current.update();
-        }
-        invalidate();
-      }, 1000 / 24);
-      return () => {
-        window.clearInterval(id);
-      };
-    }
-    if (hasFault) {
-      const id = window.setInterval(() => {
-        invalidate();
-      }, 250);
-      return () => {
-        window.clearInterval(id);
-      };
-    }
-    return undefined;
-  }, [isVisible, blowerMeasured, hasFault, autoRotate, invalidate]);
-
   useFrame((state, delta) => {
-    if (!isVisible || !modelRoot) return;
+    if (!isVisible) return;
     const clampedDelta = Math.min(delta, 0.1);
 
-    // 1. Explode animation (400ms @ 60fps)
+    // 0. Smooth camera reset glide
+    if (isResettingCamRef.current) {
+      const targetPos = camPosRef.current;
+      const targetLook = camTargetRef.current;
+      camera.position.set(
+        THREE.MathUtils.damp(camera.position.x, targetPos.x, 8, clampedDelta),
+        THREE.MathUtils.damp(camera.position.y, targetPos.y, 8, clampedDelta),
+        THREE.MathUtils.damp(camera.position.z, targetPos.z, 8, clampedDelta),
+      );
+      if (controlsRef.current) {
+        const t = controlsRef.current.target;
+        t.set(
+          THREE.MathUtils.damp(t.x, targetLook.x, 8, clampedDelta),
+          THREE.MathUtils.damp(t.y, targetLook.y, 8, clampedDelta),
+          THREE.MathUtils.damp(t.z, targetLook.z, 8, clampedDelta),
+        );
+        controlsRef.current.update();
+        if (
+          camera.position.distanceTo(targetPos) < 0.002 &&
+          t.distanceTo(targetLook) < 0.002
+        ) {
+          camera.position.copy(targetPos);
+          t.copy(targetLook);
+          controlsRef.current.update();
+          isResettingCamRef.current = false;
+        }
+      } else if (camera.position.distanceTo(targetPos) < 0.002) {
+        camera.position.copy(targetPos);
+        isResettingCamRef.current = false;
+      }
+    }
+
+    // 1. FPS counter (DOM ref update — zero React re-renders)
+    fpsFramesRef.current += 1;
+    const nowPerf = performance.now();
+    const elapsedMs = nowPerf - fpsLastMsRef.current;
+    if (elapsedMs >= 500) {
+      const fps = Math.round((fpsFramesRef.current * 1000) / elapsedMs);
+      if (fpsRef.current) {
+        fpsRef.current.textContent = `${String(fps)} FPS`;
+      }
+      fpsFramesRef.current = 0;
+      fpsLastMsRef.current = nowPerf;
+    }
+
+    if (!modelRoot) return;
+
+    // 2. Smooth damped explode animation
     const targetProgress = exploded ? 1 : 0;
-    const curProgress = explodeProgressRef.current;
-    if (Math.abs(targetProgress - curProgress) > 0.002) {
-      const step = Math.min(1, clampedDelta / 0.4);
-      const next =
-        targetProgress > curProgress
-          ? Math.min(1, curProgress + step)
-          : Math.max(0, curProgress - step);
-      explodeProgressRef.current = next;
-      const eased = 1 - Math.pow(1 - next, 3);
-      for (const [key, offset] of Object.entries(TOWER_EXPLODE_OFFSETS)) {
+    const prevProgress = explodeProgressRef.current;
+    if (Math.abs(targetProgress - prevProgress) > 0.0005) {
+      const next = THREE.MathUtils.damp(prevProgress, targetProgress, 10, clampedDelta);
+      explodeProgressRef.current = Math.abs(targetProgress - next) < 0.0005 ? targetProgress : next;
+      const eased = 1 - Math.pow(1 - explodeProgressRef.current, 3);
+      for (const [key, offset] of Object.entries(explodeOffsetsRef.current)) {
         const node = modelRoot.getObjectByName(key);
-        const baseY = basePositionsRef.current.get(key);
+        const baseY = stackedBaseYRef.current.get(key);
         if (node && baseY !== undefined) {
           node.position.y = baseY + offset * eased;
         }
       }
-      invalidate();
     }
 
-    // 2. Crown fan rotation ONLY when blower_measured === 'on' (invalidated at max 24 fps)
+    // 3. Crown fan rotation when blower_measured === 'on'
     if (blowerMeasured === 'on') {
       const fan = modelRoot.getObjectByName('crown_fan');
       if (fan) {
@@ -279,7 +351,7 @@ function TowerScene({
       }
     }
 
-    // 3. Slow fault pulse (invalidated at max 4 fps unless fan/user interaction)
+    // 4. Fault pulse
     if (hasFault) {
       const pulse = 0.5 + 0.5 * Math.sin(state.clock.elapsedTime * 3.2);
       if (cell01.data?.phase === 'fault' && c1Freshness.state === 'fresh') {
@@ -295,7 +367,7 @@ function TowerScene({
           pulse,
         );
       }
-      if (cell02.data?.phase === 'fault' && c2Freshness.state === 'fresh') {
+      if (activeCellCount >= 2 && cell02.data?.phase === 'fault' && c2Freshness.state === 'fresh') {
         applyCellVisualState(
           modelRoot,
           'cell_2',
@@ -315,18 +387,13 @@ function TowerScene({
     e.stopPropagation();
     lastInteractionMsRef.current = Date.now();
     const hit = e.object;
+    if (!hit.visible) return;
     const cellNum = extractCellNumber(hit);
+    if (cellNum !== null && cellNum > activeCellCount) return;
     const part =
       resolvePartInfo(hit.name) ?? (cellNum ? resolvePartInfo(`cell_${String(cellNum)}`) : null);
     onSelect(cellNum, part);
-    invalidate();
   };
-
-  const t6Anchor = useMemo(() => {
-    if (!modelRoot) return null;
-    const c4 = modelRoot.getObjectByName('cell_4');
-    return c4 ? new THREE.Vector3(0.24, c4.position.y + 0.85, 0) : new THREE.Vector3(0.24, 1.0, 0);
-  }, [modelRoot]);
 
   return (
     <>
@@ -335,7 +402,7 @@ function TowerScene({
 
       {modelRoot ? <primitive object={modelRoot} onClick={handlePointerClick} /> : null}
 
-      {/* Metallic highlight ring for selected Cell_01 or Cell_02 */}
+      {/* Metallic highlight ring for selected cell */}
       {ringY !== null ? (
         <mesh position={[0, ringY, 0]} rotation={[Math.PI / 2, 0, 0]}>
           <torusGeometry args={[0.215, 0.006, 12, 48]} />
@@ -349,18 +416,9 @@ function TowerScene({
         </mesh>
       ) : null}
 
-      {/* Permanent T6 concept label on dimmed cell_3..cell_6 */}
-      {t6Anchor ? (
-        <Html position={t6Anchor} center distanceFactor={2.2} pointerEvents="none">
-          <div className="whitespace-nowrap rounded-sm border border-line bg-ink-900/90 px-2 py-0.5 font-mono text-11 text-text-mid">
-            Konsep T6 — tidak terpasang
-          </div>
-        </Html>
-      ) : null}
-
       {/* Lightweight component label on tap */}
       {selectedPart ? (
-        <Html position={[0, 1.65, 0]} center distanceFactor={2.2} pointerEvents="none">
+        <Html position={[0, labelTopY, 0]} center distanceFactor={2.2} pointerEvents="none">
           <div className="whitespace-nowrap rounded-sm border border-violet-500/60 bg-ink-900/95 px-2.5 py-1 text-11 text-text-hi">
             {selectedPart.name}
           </div>
@@ -383,8 +441,10 @@ function TowerScene({
         ref={controlsRef}
         makeDefault
         target={[INITIAL_CAM_TARGET.x, INITIAL_CAM_TARGET.y, INITIAL_CAM_TARGET.z]}
+        enableDamping
+        dampingFactor={0.07}
         enablePan={false}
-        minDistance={0.65}
+        minDistance={0.55}
         maxDistance={2.8}
         minPolarAngle={0.18}
         maxPolarAngle={Math.PI * 0.48}
@@ -392,10 +452,8 @@ function TowerScene({
         autoRotateSpeed={0.45}
         onStart={() => {
           lastInteractionMsRef.current = Date.now();
+          isResettingCamRef.current = false;
           setAutoRotate(false);
-        }}
-        onChange={() => {
-          invalidate();
         }}
       />
     </>
@@ -431,12 +489,28 @@ export function TowerViewer({ heightClassName }: TowerViewerProps) {
     nowMs,
   });
 
+  const c1Valid = cell01.data?.sensor_status === 'valid';
+  const c2Valid = cell02.data?.sensor_status === 'valid';
+  const detectedCellCount = (c1Valid ? 1 : 0) + (c2Valid ? 1 : 0);
+  const activeCellCount = detectedCellCount > 0 ? detectedCellCount : 2;
+
   const handleSelect = useCallback((cellNum: number | null, part: PartInfo | null) => {
     setSelectedCell(cellNum);
     setSelectedPart(part);
   }, []);
 
-  const selectedCellSlot = selectedCell === 1 ? cell01 : selectedCell === 2 ? cell02 : null;
+  const handleClearInvalidSelection = useCallback((maxActive: number) => {
+    setSelectedCell((prev) => (prev !== null && prev > maxActive ? null : prev));
+  }, []);
+
+  const selectedCellSlot =
+    selectedCell === 1
+      ? activeCellCount === 1 && !c1Valid && c2Valid
+        ? cell02
+        : cell01
+      : selectedCell === 2
+        ? cell02
+        : null;
   const selectedCellFreshness = selectedCellSlot
     ? evaluateFreshness({
         tsIso: selectedCellSlot.data?.ts ?? null,
@@ -450,16 +524,11 @@ export function TowerViewer({ heightClassName }: TowerViewerProps) {
   const overlay =
     selectedCell !== null || selectedPart !== null ? (
       <div className="rounded border border-line bg-ink-900/95 p-3 text-11 flex flex-col gap-1.5">
-        {selectedCell !== null && selectedCell >= 3 ? (
-          <>
-            <span className="font-mono font-medium text-text-hi">Cell_0{String(selectedCell)}</span>
-            <span className="text-text-mid">Konsep T6 — tidak terpasang</span>
-          </>
-        ) : selectedCellSlot && selectedCellFreshness ? (
+        {selectedCell !== null && selectedCellSlot && selectedCellFreshness ? (
           <>
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono font-medium text-violet-300">
-                Cell_0{String(selectedCell)}
+                Unit {String(selectedCell)} (C{String(selectedCell)})
               </span>
               <StatusPill
                 status={
@@ -516,10 +585,20 @@ export function TowerViewer({ heightClassName }: TowerViewerProps) {
       overlayBottomLeft={overlay}
       heightClassName={heightClassName}
     >
-      {({ isVisible, onUserInteract }) => (
+      {({ isVisible, onUserInteract, fpsRef }) => (
         <Canvas
-          frameloop="demand"
-          dpr={lowQuality ? 1 : [1, 1.5]}
+          frameloop={isVisible ? 'always' : 'never'}
+          dpr={getHdDpr(lowQuality)}
+          gl={{ antialias: true, powerPreference: 'high-performance' }}
+          onCreated={({ gl }) => {
+            gl.domElement.addEventListener(
+              'webglcontextlost',
+              (e) => {
+                e.preventDefault();
+              },
+              false,
+            );
+          }}
           camera={{
             position: [INITIAL_CAM_POS.x, INITIAL_CAM_POS.y, INITIAL_CAM_POS.z],
             fov: 38,
@@ -542,8 +621,11 @@ export function TowerViewer({ heightClassName }: TowerViewerProps) {
             resetSignal={resetSignal}
             selectedCell={selectedCell}
             selectedPart={selectedPart}
+            activeCellCount={activeCellCount}
             lastInteractionMsRef={lastInteractionMsRef}
+            fpsRef={fpsRef}
             onSelect={handleSelect}
+            onClearInvalidSelection={handleClearInvalidSelection}
           />
         </Canvas>
       )}

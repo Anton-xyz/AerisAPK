@@ -8,7 +8,7 @@ export interface StudioLightingOptions {
 }
 
 export const DEFAULT_STUDIO_LIGHTING: StudioLightingOptions = {
-  exposure: 1.2,
+  exposure: 1.15,
   envMapIntensity: 1.2,
   keyLightIntensity: 2.0,
 };
@@ -17,6 +17,7 @@ export interface StudioLightingRig {
   keyLight: THREE.DirectionalLight;
   fillLight: THREE.DirectionalLight;
   rimLight: THREE.DirectionalLight;
+  hemiLight: THREE.HemisphereLight;
   envTarget: THREE.WebGLRenderTarget;
   update: (options: StudioLightingOptions) => void;
   dispose: () => void;
@@ -66,15 +67,19 @@ export function createStudioLighting(
   fillLight.position.set(-3.2, 1.2, 1.4);
 
   // Rim light: violet-300 (#A9ABFF) lemah dari belakang
-  const rimLight = new THREE.DirectionalLight(0xa9abff, 0.65);
+  const rimLight = new THREE.DirectionalLight(0xa9abff, 0.7);
   rimLight.position.set(-1.5, 2.4, -3.5);
 
-  scene.add(keyLight, fillLight, rimLight);
+  // Hemisphere fill: lembut atas-bawah agar lekukan logam gelap tetap berdimensi
+  const hemiLight = new THREE.HemisphereLight(0xeef2ff, 0x0a0b0e, 0.35);
+
+  scene.add(keyLight, fillLight, rimLight, hemiLight);
 
   return {
     keyLight,
     fillLight,
     rimLight,
+    hemiLight,
     envTarget,
     update(next: StudioLightingOptions) {
       renderer.toneMappingExposure = next.exposure;
@@ -82,10 +87,11 @@ export function createStudioLighting(
     },
     dispose() {
       scene.environment = null;
-      scene.remove(keyLight, fillLight, rimLight);
+      scene.remove(keyLight, fillLight, rimLight, hemiLight);
       keyLight.dispose();
       fillLight.dispose();
       rimLight.dispose();
+      hemiLight.dispose();
       envTarget.dispose();
     },
   };

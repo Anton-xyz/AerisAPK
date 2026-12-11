@@ -26,6 +26,41 @@ export function isolateMaterials(root: THREE.Object3D): void {
   });
 }
 
+export function applyTextureAnisotropy(
+  root: THREE.Object3D,
+  renderer: THREE.WebGLRenderer,
+): void {
+  const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+  if (maxAniso <= 1) return;
+
+  const texKeys = [
+    'map',
+    'roughnessMap',
+    'metalnessMap',
+    'normalMap',
+    'emissiveMap',
+  ] as const;
+
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (
+        mat instanceof THREE.MeshStandardMaterial ||
+        mat instanceof THREE.MeshPhysicalMaterial
+      ) {
+        for (const key of texKeys) {
+          const tex = mat[key];
+          if (tex && tex.anisotropy !== maxAniso) {
+            tex.anisotropy = maxAniso;
+            tex.needsUpdate = true;
+          }
+        }
+      }
+    }
+  });
+}
+
 export function disposeObject3D(root: THREE.Object3D): void {
   const disposedGeometries = new Set<{ dispose: () => void }>();
   const disposedMaterials = new Set<THREE.Material>();

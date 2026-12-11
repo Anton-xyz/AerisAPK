@@ -21,14 +21,14 @@ export interface WidgetCardProps {
 }
 
 const STATUS_META: Record<WidgetCardStatus, { kind: StatusKind; label: string }> = {
-  fresh: { kind: 'ok', label: 'Fresh' },
-  ok: { kind: 'ok', label: 'OK' },
-  stale: { kind: 'warn', label: 'Stale' },
+  fresh: { kind: 'ok', label: 'Terbaru' },
+  ok: { kind: 'ok', label: 'Normal' },
+  stale: { kind: 'warn', label: 'Data Lama' },
   warn: { kind: 'warn', label: 'Perhatian' },
-  offline: { kind: 'offline', label: 'Offline' },
+  offline: { kind: 'offline', label: 'Mati / Offline' },
   not_installed: { kind: 'not_installed', label: 'Belum dipasang' },
-  invalid: { kind: 'fault', label: 'Invalid' },
-  fault: { kind: 'fault', label: 'Fault' },
+  invalid: { kind: 'fault', label: 'Bermasalah' },
+  fault: { kind: 'fault', label: 'Gangguan' },
 };
 
 function formatWidgetValue(

@@ -43,10 +43,15 @@ export function LiveDataProvider({ children }: LiveDataProviderProps) {
     }
   }, [dataSource, deviceIdConfirmed, deviceOnline]);
 
-  // Internet HP status
+  // Internet HP status + pemulihan cepat saat jaringan kembali online
   useEffect(() => {
     const syncOnline = () => {
-      useLiveStore.getState().setInternetOnline(navigator.onLine);
+      const online = navigator.onLine;
+      const store = useLiveStore.getState();
+      store.setInternetOnline(online);
+      if (online && !store.mqttClientConnected) {
+        store.retryConnection();
+      }
     };
     syncOnline();
     window.addEventListener('online', syncOnline);
@@ -57,12 +62,27 @@ export function LiveDataProvider({ children }: LiveDataProviderProps) {
     };
   }, []);
 
-  // Lifecycle Capacitor (@capacitor/app) + Web visibilitychange
+  // Lifecycle Capacitor (@capacitor/app) + Web visibilitychange + Safari bfcache pageshow
   useEffect(() => {
     const onVisibility = () => {
       setAppActive(document.visibilityState !== 'hidden');
     };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setAppActive(true);
+        useLiveStore.getState().retryConnection();
+      }
+    };
+    const onWindowFocus = () => {
+      setAppActive(true);
+      const store = useLiveStore.getState();
+      if (navigator.onLine && !store.mqttClientConnected) {
+        store.retryConnection();
+      }
+    };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('focus', onWindowFocus);
 
     let capHandle: { remove: () => Promise<void> } | null = null;
     if (Capacitor.isNativePlatform()) {
@@ -75,6 +95,8 @@ export function LiveDataProvider({ children }: LiveDataProviderProps) {
 
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('focus', onWindowFocus);
       if (capHandle) {
         void capHandle.remove();
       }

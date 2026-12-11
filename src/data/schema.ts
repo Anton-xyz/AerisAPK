@@ -514,3 +514,25 @@ export function parseBackfillData(raw: unknown): ValidationResult<BackfillData> 
     },
   };
 }
+
+export function isCellInstalled(cell: CellData | null | undefined): boolean {
+  return Boolean(cell && cell.sensor_status !== 'not_installed');
+}
+
+export function formatDiagnosticError(code: string): string {
+  switch (code) {
+    case 'mhz19_read_invalid':
+      return 'Sensor CO₂ tidak terbaca dengan benar';
+    case 'dht22_read_invalid':
+      return 'Sensor suhu & kelembapan udara gagal membaca';
+    case 'ds18b20_disconnected':
+    case 'ds18b20_1_disconnected':
+      return 'Sensor suhu Unit 1 terputus';
+    case 'ds18b20_2_disconnected':
+      return 'Sensor suhu Unit 2 terputus';
+    case 'ptc_max_110c_limit_reached':
+      return 'Suhu pemanas mencapai batas aman 110 °C';
+    default:
+      return code;
+  }
+}

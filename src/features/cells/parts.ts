@@ -156,13 +156,10 @@ export function resolvePartInfo(nodeName: string): PartInfo | null {
   const cellMatch = /^cell_([1-6])$/.exec(clean);
   if (cellMatch) {
     const num = cellMatch[1] ?? '';
-    const isT2 = num === '1' || num === '2';
     return {
       key: clean,
-      name: isT2 ? `Cell_0${num}` : `Cell_0${num} (Konsep T6)`,
-      description: isT2
-        ? 'Modul penangkap CO₂ aktif yang terhubung ke sensor telemetri.'
-        : 'Konsep T6 — tidak terpasang pada prototipe AERIS T2.',
+      name: `Unit ${num} (C${num})`,
+      description: 'Modul penangkap CO₂ aktif yang terhubung ke sensor.',
     };
   }
 

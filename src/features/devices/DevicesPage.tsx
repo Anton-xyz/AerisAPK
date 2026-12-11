@@ -32,7 +32,7 @@ export function DevicesPage() {
     e.preventDefault();
     const cleaned = draftId.trim();
     if (!cleaned) {
-      setError('Device ID wajib diisi.');
+      setError('ID perangkat wajib diisi.');
       return;
     }
     setError(null);
@@ -43,15 +43,15 @@ export function DevicesPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-20 font-semibold text-on-surface">Device</h1>
+      <h1 className="text-20 font-semibold text-on-surface">Perangkat</h1>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 lg:gap-4 items-start">
-        {/* Tambah Device (inline) */}
-        <Panel title="Tambah Device" className="lg:col-span-5">
+        {/* Tambah Perangkat (inline) */}
+        <Panel title="Tambah Perangkat" className="lg:col-span-5">
         <form onSubmit={handleAdd} className="flex flex-col gap-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="flex flex-col gap-1">
-              <span className="text-11 text-on-surface-muted">Device ID</span>
+              <span className="text-11 text-on-surface-muted">ID Perangkat</span>
               <input
                 type="text"
                 autoCapitalize="characters"
@@ -62,7 +62,7 @@ export function DevicesPage() {
                   if (error) setError(null);
                   setDraftId(e.target.value);
                 }}
-                placeholder="Contoh: B5ED20"
+                placeholder="Contoh: A4F91C"
                 className="min-h-[42px] rounded-[8px] bg-bg border border-borderHi px-3 py-2 text-12 text-on-surface placeholder:text-on-surface-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
               />
             </label>
@@ -89,17 +89,17 @@ export function DevicesPage() {
 
           <Button type="submit" variant="primary" className="min-h-[44px] w-full sm:w-auto sm:self-start">
             <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-            <span>Tambah Device</span>
+            <span>Tambah Perangkat</span>
           </Button>
         </form>
       </Panel>
 
-        {/* Daftar Device */}
-        <Panel title={`Daftar Device (${String(devices.length)})`} className="lg:col-span-7">
+        {/* Daftar Perangkat */}
+        <Panel title={`Daftar Perangkat (${String(devices.length)})`} className="lg:col-span-7">
         {devices.length === 0 ? (
           <EmptyState
-            title="Belum ada device"
-            description="Tambahkan Device ID di atas untuk mulai memantau perangkat AERIS T2."
+            title="Belum ada perangkat"
+            description="Tambahkan ID perangkat di atas untuk mulai memantau alat AERIS T2."
           />
         ) : (
           <div className="divide-y divide-outline-nav">
@@ -113,7 +113,7 @@ export function DevicesPage() {
                   <div className="flex items-center gap-3 min-w-0">
                     <Cpu
                       className={`h-4 w-4 shrink-0 ${
-                        isActive ? 'text-[#9A96FF]' : 'text-on-surface-muted'
+                        isActive ? 'text-[#93C5FD]' : 'text-on-surface-muted'
                       }`}
                       strokeWidth={1.75}
                       aria-hidden="true"

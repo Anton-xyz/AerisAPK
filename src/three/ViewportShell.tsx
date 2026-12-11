@@ -14,7 +14,11 @@ export interface ViewportShellProps {
   onResetCamera: () => void;
   overlayBottomLeft?: ReactNode;
   heightClassName?: string;
-  children: (ctx: { isVisible: boolean; onUserInteract: () => void }) => ReactNode;
+  children: (ctx: {
+    isVisible: boolean;
+    onUserInteract: () => void;
+    fpsRef: React.RefObject<HTMLSpanElement>;
+  }) => ReactNode;
 }
 
 export function ViewportShell({
@@ -36,6 +40,7 @@ export function ViewportShell({
     typeof document !== 'undefined' ? document.visibilityState !== 'hidden' : true,
   );
   const lastInteractRef = useRef<number>(Date.now());
+  const fpsRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -85,12 +90,18 @@ export function ViewportShell({
         </div>
       ) : null}
 
-      {/* Freshness / Stale / Offline status badge in viewport */}
+      {/* Freshness / Stale / Offline status & FPS badge in viewport */}
       <div
         className={`pointer-events-none absolute left-3 z-10 flex items-center gap-2 ${
           demoMode ? 'top-10' : 'top-3'
         }`}
       >
+        <span
+          ref={fpsRef}
+          className="rounded-[6px] border border-[#1E202B] bg-[#111318]/85 px-2 py-0.5 text-10 font-medium tabular-nums text-nav-active-label"
+        >
+          60 FPS
+        </span>
         {freshness === 'stale' ? (
           <StatusPill status="warn" label={`Data stale · ${ageLabel ?? '—'}`} />
         ) : freshness === 'offline' ? (
@@ -113,10 +124,10 @@ export function ViewportShell({
         <button
           type="button"
           onClick={onToggleExplode}
-          className={`inline-flex items-center gap-1 rounded-sm border px-2.5 py-1 text-11 font-medium transition-colors duration-150 ${
+          className={`inline-flex items-center gap-1 rounded-sm border px-2.5 py-1 text-11 font-medium transition-[transform,colors,border-color] duration-150 ease-out active:scale-[0.97] ${
             exploded
               ? 'border-violet-500 bg-ink-800 text-text-hi'
-              : 'border-line bg-ink-900/90 text-text-mid hover:text-text-hi'
+              : 'border-line bg-ink-900/90 text-text-mid hover:text-text-hi hover:border-[#3A3F54]'
           }`}
         >
           <Layers className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
@@ -127,10 +138,10 @@ export function ViewportShell({
           type="button"
           onClick={onToggleLowQuality}
           title="Kurangi beban GPU (DPR 1, tanpa bayangan kontak)"
-          className={`inline-flex items-center gap-1 rounded-sm border px-2.5 py-1 text-11 font-medium transition-colors duration-150 ${
+          className={`inline-flex items-center gap-1 rounded-sm border px-2.5 py-1 text-11 font-medium transition-[transform,colors,border-color] duration-150 ease-out active:scale-[0.97] ${
             lowQuality
               ? 'border-violet-500 bg-ink-800 text-text-hi'
-              : 'border-line bg-ink-900/90 text-text-mid hover:text-text-hi'
+              : 'border-line bg-ink-900/90 text-text-mid hover:text-text-hi hover:border-[#3A3F54]'
           }`}
         >
           <Sparkles className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
@@ -141,7 +152,7 @@ export function ViewportShell({
           type="button"
           onClick={onResetCamera}
           title="Reset kamera (atau ketuk ganda)"
-          className="inline-flex items-center gap-1 rounded-sm border border-line bg-ink-900/90 px-2 py-1 text-11 text-text-mid hover:text-text-hi transition-colors duration-150"
+          className="inline-flex items-center gap-1 rounded-sm border border-line bg-ink-900/90 px-2 py-1 text-11 text-text-mid hover:text-text-hi hover:border-[#3A3F54] transition-[transform,colors,border-color] duration-150 ease-out active:scale-[0.97]"
         >
           <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
         </button>
@@ -159,7 +170,7 @@ export function ViewportShell({
                 : 'none',
         }}
       >
-        {children({ isVisible, onUserInteract })}
+        {children({ isVisible, onUserInteract, fpsRef })}
       </div>
     </div>
   );

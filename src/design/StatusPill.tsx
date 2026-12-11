@@ -46,7 +46,12 @@ export function StatusPill({ status, label, className = '' }: StatusPillProps) {
     <span
       className={`inline-flex items-center gap-1.5 text-11 font-medium whitespace-nowrap ${cfg.textClass} ${className}`}
     >
-      <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${cfg.dotClass}`} aria-hidden="true" />
+      <span
+        className={`h-1.5 w-1.5 rounded-full shrink-0 ${cfg.dotClass} ${
+          status === 'ok' ? 'animate-live-breath' : ''
+        }`}
+        aria-hidden="true"
+      />
       <span>{label ?? cfg.defaultLabel}</span>
     </span>
   );

@@ -1,8 +1,9 @@
-const SHELL_CACHE = 'aeris-t2-shell-v1';
+const SHELL_CACHE = 'aeris-t2-shell-v2';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
+  '/aeris-logo.png',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/apple-touch-icon.png',

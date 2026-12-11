@@ -47,12 +47,12 @@ export const TrendArea = memo(function TrendArea({
       const top = u.bbox?.top;
       const bboxH = u.bbox?.height;
       if (!Number.isFinite(top) || !Number.isFinite(bboxH) || bboxH <= 0) {
-        return 'rgba(99, 91, 255, 0.22)';
+        return 'rgba(37, 99, 235, 0.22)';
       }
       const ctx = u.ctx;
       const grad = ctx.createLinearGradient(0, top, 0, top + bboxH);
-      grad.addColorStop(0, 'rgba(99, 91, 255, 0.24)');
-      grad.addColorStop(0.65, 'rgba(79, 110, 247, 0.10)');
+      grad.addColorStop(0, 'rgba(37, 99, 235, 0.26)');
+      grad.addColorStop(0.65, 'rgba(30, 58, 138, 0.12)');
       grad.addColorStop(1, 'rgba(10, 11, 14, 0.0)');
       return grad;
     };

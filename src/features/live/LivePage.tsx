@@ -1,17 +1,20 @@
 import { useMemo, useState } from 'react';
 import { evaluateDeviceStatus, evaluateFreshness, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
-import type { CellData, Phase } from '@/data/schema';
+import { isCellInstalled, type CellData, type Phase } from '@/data/schema';
 import { publishMqttCommand, type MqttCommand } from '@/data/sources/mqtt';
 import { useThrottledValue } from '@/data/useThrottledValue';
 import {
   Button,
   CrownTempChart,
   ErrorState,
+  LiveValue,
   OverlappingAreaChart,
   Panel,
   PhaseIndicator,
+  ScrollReveal,
   Skeleton,
+  StaggerItem,
   StatusPill,
   TrendArea,
   WidgetCard,
@@ -22,9 +25,9 @@ import { AddDevicePrompt } from '@/features/devices/AddDevicePrompt';
 
 function formatCellSubtitle(cell: CellData | null): string | undefined {
   if (!cell) return undefined;
-  const parts: string[] = [cell.phase];
-  if (cell.heater_on !== undefined) parts.push(`Heater: ${cell.heater_on ? 'ON' : 'OFF'}`);
-  if (cell.servo_open !== undefined) parts.push(`Servo: ${cell.servo_open ? 'Buka' : 'Tutup'}`);
+  const parts: string[] = [formatPhaseName(cell.phase)];
+  if (cell.heater_on !== undefined) parts.push(`Pemanas: ${cell.heater_on ? 'Aktif' : 'Mati'}`);
+  if (cell.servo_open !== undefined) parts.push(`Katup: ${cell.servo_open ? 'Buka' : 'Tutup'}`);
   if (cell.remaining_sec !== undefined) parts.push(`${String(cell.remaining_sec)}s`);
   return parts.join(' · ');
 }
@@ -59,10 +62,10 @@ function writeCooldownUntilMs(untilMs: number): void {
 }
 
 const COMMAND_BUTTONS: ReadonlyArray<{ cmd: MqttCommand; label: string }> = [
-  { cmd: 'start', label: 'Start' },
-  { cmd: 'next', label: 'Next' },
-  { cmd: 'stop', label: 'Stop' },
-  { cmd: 'reset', label: 'Reset' },
+  { cmd: 'start', label: 'Mulai' },
+  { cmd: 'next', label: 'Lanjut' },
+  { cmd: 'stop', label: 'Berhenti' },
+  { cmd: 'reset', label: 'Ulang' },
 ];
 
 type RangeMinutes = 1 | 5 | 15;
@@ -259,14 +262,18 @@ export function LivePage() {
   const isLoading = !lastUpdate && series.co2.timestamps.length === 0 && !listenerError;
 
   if (!deviceIdConfirmed) {
-    return <AddDevicePrompt pageTitle="Grafik Live" />;
+    return <AddDevicePrompt pageTitle="Pantau Langsung" />;
   }
+
+  const cell01Installed = isCellInstalled(c1Slot.data);
+  const cell02Installed = isCellInstalled(c2Slot.data);
+  const hasAnyCellData = Boolean(c1Slot.data || c2Slot.data);
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h1 className="text-20 font-semibold text-on-surface">Grafik Live</h1>
+          <h1 className="text-20 font-semibold text-on-surface">Pantau Langsung</h1>
           <StatusPill
             status={
               devStatus.freshness === 'fresh'
@@ -277,9 +284,9 @@ export function LivePage() {
             }
             label={
               devStatus.freshness === 'fresh'
-                ? 'Online'
+                ? 'Aktif'
                 : devStatus.freshness === 'stale'
-                  ? 'Stale'
+                  ? 'Data Lama'
                   : 'Offline'
             }
           />
@@ -325,28 +332,37 @@ export function LivePage() {
         <>
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 xl:gap-4 items-start">
             <div className="xl:col-span-8 flex flex-col gap-3.5 min-w-0">
-              {/* Hero: Grafik suhu DHT22 di crown */}
-              <Panel
-                title="Suhu Udara Crown (DHT22)"
-                rightSlot={
-                  <span className="text-[16px] font-bold tabular-nums text-on-surface">
-                    {envSlot.data?.dht_valid && envSlot.data.temperature_c !== null
-                      ? `${envSlot.data.temperature_c.toFixed(1)} °C`
-                      : '—'}
-                  </span>
-                }
-              >
-                <CrownTempChart
-                  timestamps={envTempSlice.timestamps}
-                  values={envTempSlice.values}
-                  height={200}
-                />
-              </Panel>
+              {/* Hero: Grafik suhu udara sekitar */}
+              <StaggerItem index={0}>
+                <Panel
+                  title="Suhu Udara Sekitar"
+                  rightSlot={
+                    <LiveValue
+                      valueKey={
+                        envSlot.data?.dht_valid && envSlot.data.temperature_c !== null
+                          ? envSlot.data.temperature_c.toFixed(1)
+                          : null
+                      }
+                      className="text-[16px] font-bold text-on-surface"
+                    >
+                      {envSlot.data?.dht_valid && envSlot.data.temperature_c !== null
+                        ? `${envSlot.data.temperature_c.toFixed(1)} °C`
+                        : '—'}
+                    </LiveValue>
+                  }
+                >
+                  <CrownTempChart
+                    timestamps={envTempSlice.timestamps}
+                    values={envTempSlice.values}
+                    height={200}
+                  />
+                </Panel>
+              </StaggerItem>
 
               {/* Kartu per metrik */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 min-w-0">
                 <WidgetCard
-                  label="CO₂ Udara"
+                  label="Kadar CO₂ Udara"
                   value={envSlot.data?.co2_valid ? envSlot.data.co2_ppm : null}
                   unit="ppm"
                   decimals={0}
@@ -382,7 +398,7 @@ export function LivePage() {
                   <TrendArea
                     timestamps={rhSlice.timestamps}
                     values={rhSlice.values}
-                    label="RH"
+                    label="Kelembapan"
                     unit="%RH"
                     strokeColor={COLORS.info}
                     height={110}
@@ -390,110 +406,151 @@ export function LivePage() {
                   />
                 </WidgetCard>
 
-                {/* Diagram gabungan Suhu Cell_01 & Cell_02 */}
-                <Panel
-                  title="Suhu Cell_01 & Cell_02"
-                  className="sm:col-span-2"
-                  rightSlot={
-                    <div className="flex items-center gap-3 text-11 sm:text-12 tabular-nums">
-                      <span className="text-nav-active-label">
-                        Cell_01{' '}
-                        <strong className="text-info">
-                          {c1Slot.data?.sensor_status === 'valid' &&
-                          c1Slot.data.temperature_c !== null
-                            ? `${c1Slot.data.temperature_c.toFixed(1)} °C`
-                            : '—'}
-                        </strong>
-                      </span>
-                      <span className="text-nav-active-label">
-                        Cell_02{' '}
-                        <strong className="text-[#9A96FF]">
-                          {c2Slot.data?.sensor_status === 'valid' &&
-                          c2Slot.data.temperature_c !== null
-                            ? `${c2Slot.data.temperature_c.toFixed(1)} °C`
-                            : '—'}
-                        </strong>
-                      </span>
-                    </div>
-                  }
-                >
-                  <div className="flex flex-col gap-3 min-w-0">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-outline-nav border-b border-outline-nav pb-2.5">
-                      <div className="flex items-center justify-between gap-2 pb-2 sm:pb-0 sm:pr-3 min-w-0">
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-11 text-on-surface-muted">Cell_01</span>
-                          {formatCellSubtitle(c1Slot.data) ? (
-                            <span className="text-11 text-nav-active-label truncate">
-                              {formatCellSubtitle(c1Slot.data)}
-                            </span>
-                          ) : null}
+                {/* Suhu Unit (Dinamis sesuai jumlah unit terpasang) */}
+                {cell01Installed && cell02Installed ? (
+                  <Panel
+                    title="Suhu Unit 1 & Unit 2"
+                    className="sm:col-span-2"
+                    rightSlot={
+                      <div className="flex items-center gap-3 text-11 sm:text-12 tabular-nums">
+                        <span className="text-nav-active-label">
+                          Unit 1{' '}
+                          <strong className="text-info">
+                            {c1Slot.data?.sensor_status === 'valid' &&
+                            c1Slot.data.temperature_c !== null
+                              ? `${c1Slot.data.temperature_c.toFixed(1)} °C`
+                              : '—'}
+                          </strong>
+                        </span>
+                        <span className="text-nav-active-label">
+                          Unit 2{' '}
+                          <strong className="text-[#93C5FD]">
+                            {c2Slot.data?.sensor_status === 'valid' &&
+                            c2Slot.data.temperature_c !== null
+                              ? `${c2Slot.data.temperature_c.toFixed(1)} °C`
+                              : '—'}
+                          </strong>
+                        </span>
+                      </div>
+                    }
+                  >
+                    <div className="flex flex-col gap-3 min-w-0">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-outline-nav border-b border-outline-nav pb-2.5">
+                        <div className="flex items-center justify-between gap-2 pb-2 sm:pb-0 sm:pr-3 min-w-0">
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-11 text-on-surface-muted">Unit 1</span>
+                            {formatCellSubtitle(c1Slot.data) ? (
+                              <span className="text-11 text-nav-active-label truncate">
+                                {formatCellSubtitle(c1Slot.data)}
+                              </span>
+                            ) : null}
+                          </div>
+                          <StatusPill
+                            status={
+                              c1Slot.invalid
+                                ? 'fault'
+                                : c1Freshness.state === 'fresh'
+                                  ? 'ok'
+                                  : c1Freshness.state === 'stale'
+                                    ? 'warn'
+                                    : 'offline'
+                            }
+                            label={c1Freshness.ageLabel ?? (c1Slot.invalid ? 'Bermasalah' : undefined)}
+                          />
                         </div>
-                        <StatusPill
-                          status={
-                            c1Slot.invalid
-                              ? 'fault'
-                              : c1Freshness.state === 'fresh'
-                                ? 'ok'
-                                : c1Freshness.state === 'stale'
-                                  ? 'warn'
-                                  : 'offline'
-                          }
-                          label={c1Freshness.ageLabel ?? (c1Slot.invalid ? 'Invalid' : undefined)}
-                        />
+
+                        <div className="flex items-center justify-between gap-2 pt-2 sm:pt-0 sm:pl-3 min-w-0">
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-11 text-on-surface-muted">Unit 2</span>
+                            {formatCellSubtitle(c2Slot.data) ? (
+                              <span className="text-11 text-nav-active-label truncate">
+                                {formatCellSubtitle(c2Slot.data)}
+                              </span>
+                            ) : null}
+                          </div>
+                          <StatusPill
+                            status={
+                              c2Slot.invalid
+                                ? 'fault'
+                                : c2Freshness.state === 'fresh'
+                                  ? 'ok'
+                                  : c2Freshness.state === 'stale'
+                                    ? 'warn'
+                                    : 'offline'
+                            }
+                            label={c2Freshness.ageLabel ?? (c2Slot.invalid ? 'Bermasalah' : undefined)}
+                          />
+                        </div>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-2 sm:pt-0 sm:pl-3 min-w-0">
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-11 text-on-surface-muted">Cell_02</span>
-                          {formatCellSubtitle(c2Slot.data) ? (
-                            <span className="text-11 text-nav-active-label truncate">
-                              {formatCellSubtitle(c2Slot.data)}
-                            </span>
-                          ) : null}
-                        </div>
-                        <StatusPill
-                          status={
-                            c2Slot.invalid
-                              ? 'fault'
-                              : c2Freshness.state === 'fresh'
-                                ? 'ok'
-                                : c2Freshness.state === 'stale'
-                                  ? 'warn'
-                                  : 'offline'
-                          }
-                          label={c2Freshness.ageLabel ?? (c2Slot.invalid ? 'Invalid' : undefined)}
-                        />
-                      </div>
+                      <OverlappingAreaChart
+                        primary={{
+                          label: 'Unit 1',
+                          unit: '°C',
+                          color: COLORS.info,
+                          timestamps: c1Slice.timestamps,
+                          values: c1Slice.values,
+                          currentValue:
+                            c1Slot.data?.sensor_status === 'valid' ? c1Slot.data.temperature_c : null,
+                        }}
+                        secondary={{
+                          label: 'Unit 2',
+                          unit: '°C',
+                          color: COLORS.brandPurple,
+                          timestamps: c2Slice.timestamps,
+                          values: c2Slice.values,
+                          currentValue:
+                            c2Slot.data?.sensor_status === 'valid' ? c2Slot.data.temperature_c : null,
+                        }}
+                        height={180}
+                        emptyText="Menunggu data suhu Unit 1 & Unit 2..."
+                      />
                     </div>
-
-                    <OverlappingAreaChart
-                      primary={{
-                        label: 'Cell_01',
-                        unit: '°C',
-                        color: COLORS.info,
-                        timestamps: c1Slice.timestamps,
-                        values: c1Slice.values,
-                        currentValue:
-                          c1Slot.data?.sensor_status === 'valid' ? c1Slot.data.temperature_c : null,
-                      }}
-                      secondary={{
-                        label: 'Cell_02',
-                        unit: '°C',
-                        color: COLORS.brandPurple,
-                        timestamps: c2Slice.timestamps,
-                        values: c2Slice.values,
-                        currentValue:
-                          c2Slot.data?.sensor_status === 'valid' ? c2Slot.data.temperature_c : null,
-                      }}
-                      height={180}
-                      emptyText="Menunggu data suhu Cell_01 & Cell_02 realtime..."
-                    />
-                  </div>
-                </Panel>
+                  </Panel>
+                ) : cell01Installed || cell02Installed ? (
+                  (() => {
+                    const isFirst = cell01Installed;
+                    const slot = isFirst ? c1Slot : c2Slot;
+                    const freshness = isFirst ? c1Freshness : c2Freshness;
+                    const slice = isFirst ? c1Slice : c2Slice;
+                    const label = isFirst ? 'Suhu Unit 1' : 'Suhu Unit 2';
+                    return (
+                      <WidgetCard
+                        label={label}
+                        value={slot.data?.sensor_status === 'valid' ? slot.data.temperature_c : null}
+                        unit="°C"
+                        decimals={1}
+                        size="default"
+                        status={slot.invalid ? 'invalid' : freshness.state}
+                        ageLabel={freshness.ageLabel}
+                        subtitle={formatCellSubtitle(slot.data)}
+                        className="sm:col-span-2"
+                      >
+                        <TrendArea
+                          timestamps={slice.timestamps}
+                          values={slice.values}
+                          label={label}
+                          unit="°C"
+                          strokeColor={COLORS.brandPurple}
+                          height={140}
+                          compact
+                        />
+                      </WidgetCard>
+                    );
+                  })()
+                ) : (
+                  <section className="aeris-card sm:col-span-2 px-4 py-3.5 flex items-center justify-between gap-2">
+                    <span className="text-12 font-semibold text-on-surface">Suhu Unit</span>
+                    <span className="text-11 text-on-surface-muted">
+                      {hasAnyCellData ? 'Belum ada unit terpasang' : 'Menunggu data unit...'}
+                    </span>
+                  </section>
+                )}
               </div>
             </div>
 
             <div className="xl:col-span-4 flex flex-col gap-3.5 min-w-0">
+              <ScrollReveal>
               {/* Kontrol Siklus */}
               {(() => {
                 const cooldownSec =
@@ -540,7 +597,7 @@ export function LivePage() {
                         </div>
 
                         <div className="px-2 flex flex-col items-center gap-0.5 min-w-0">
-                          <span className="text-11 text-[#9A96FF] font-semibold">
+                          <span className="text-11 text-[#93C5FD] font-semibold">
                             {cycleNum !== undefined ? `Terkini · #${String(cycleNum)}` : 'Terkini'}
                           </span>
                           <span className="text-15 font-bold text-on-surface truncate max-w-full">
@@ -624,6 +681,7 @@ export function LivePage() {
                   </Panel>
                 );
               })()}
+              </ScrollReveal>
 
               {pressureStatus === 'not_installed' ? (
                 <section className="aeris-card px-4 py-3.5 flex items-center justify-between gap-2">
