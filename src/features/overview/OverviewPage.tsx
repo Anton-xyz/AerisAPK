@@ -1,15 +1,16 @@
 import { memo, Suspense, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Capacitor } from '@capacitor/core';
 import { ScreenOrientation } from '@capacitor/screen-orientation';
 import {
   Layers,
   LoaderCircle,
   Maximize2,
-  Minimize2,
   RefreshCw,
   Thermometer,
   TriangleAlert,
   Wind,
+  X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useBackOverlayStore } from '@/data/backOverlayStore';
@@ -17,7 +18,7 @@ import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
 import { formatDiagnosticError, type Phase } from '@/data/schema';
 import { useThrottledValue } from '@/data/useThrottledValue';
-import { Button, ErrorState, LiveValue, OverlappingAreaChart, Skeleton, StaggerItem } from '@/design';
+import { ErrorState, LiveValue, OverlappingAreaChart, Skeleton, StaggerItem } from '@/design';
 import { COLORS } from '@/design/tokens';
 import { AddDevicePrompt } from '@/features/devices/AddDevicePrompt';
 import { LazyTowerViewer } from '@/three/LazyTowerViewer';
@@ -73,10 +74,17 @@ export function OverviewPage() {
     if (Capacitor.isNativePlatform()) {
       void ScreenOrientation.unlock();
     }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setFullscreen3D(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
     const unregister = useBackOverlayStore.getState().register(() => {
       setFullscreen3D(false);
     });
     return () => {
+      window.removeEventListener('keydown', onKeyDown);
       unregister();
       if (Capacitor.isNativePlatform()) {
         void ScreenOrientation.lock({ orientation: 'portrait' });
@@ -358,27 +366,28 @@ export function OverviewPage() {
         </section>
       ) : null}
 
-      {fullscreen3D ? (
-        <div className="fixed inset-0 z-50 bg-surface-media flex flex-col gap-2 pt-[max(12px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))] pl-[max(12px,env(safe-area-inset-left))] pr-[max(12px,env(safe-area-inset-right))]">
-          <div className="flex items-center justify-between px-3">
-            <span className="text-12 font-semibold text-on-surface">AERIS T2 — Layar Penuh</span>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setFullscreen3D(false);
-              }}
-              className="min-h-[48px]"
-            >
-              <Minimize2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-              <span>Tutup</span>
-            </Button>
-          </div>
-          <div className="flex-1 min-h-0">
-            <LazyTowerViewer heightClassName="h-full" />
-          </div>
-        </div>
-      ) : null}
+      {fullscreen3D && typeof document !== 'undefined'
+        ? createPortal(
+            <div className="fixed inset-0 z-50 bg-surface-media flex flex-col">
+              <button
+                type="button"
+                onClick={() => {
+                  setFullscreen3D(false);
+                }}
+                aria-label="Tutup 3D Viewport"
+                className="fixed top-[max(1rem,calc(env(safe-area-inset-top)+0.75rem))] right-4 z-20 pointer-events-auto inline-flex min-w-[44px] min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-white/15 bg-[#161923]/90 px-3.5 py-2 text-12 font-medium text-white backdrop-blur-md transition-[transform,background-color] duration-150 hover:bg-[#1E2230] active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
+              >
+                <X className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+                <span>Tutup</span>
+              </button>
+
+              <div className="flex-1 min-h-0 w-full h-full">
+                <LazyTowerViewer heightClassName="h-full" />
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

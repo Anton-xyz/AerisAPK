@@ -116,7 +116,7 @@ export function AppShell({ children }: AppShellProps) {
   return (
     <div className="min-h-screen bg-bg text-on-surface flex flex-col aeris-overflow-clip">
       <header
-        className={`sticky top-0 z-30 border-b pt-[env(safe-area-inset-top)] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+        className={`fixed top-0 inset-x-0 z-40 border-b pt-[env(safe-area-inset-top)] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           scrolled
             ? 'bg-[#0A0B0E]/65 backdrop-blur-2xl backdrop-saturate-150 border-white/10 shadow-[0_8px_28px_rgba(0,0,0,0.45)]'
             : 'bg-bg border-outline-nav'
@@ -127,9 +127,8 @@ export function AppShell({ children }: AppShellProps) {
             <img
               src="/aeris-logo.png"
               alt="AERIS"
-              className={`h-8 sm:h-9 w-auto object-contain shrink-0 origin-left transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] brightness-125 contrast-110 drop-shadow-[0_1px_10px_rgba(120,115,255,0.35)] ${
-                scrolled ? 'scale-[0.94]' : 'scale-100'
-              }`}
+              className={`h-8 sm:h-9 w-auto object-contain shrink-0 origin-left transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] brightness-125 contrast-110 drop-shadow-[0_1px_10px_rgba(120,115,255,0.35)] ${scrolled ? 'scale-[0.94]' : 'scale-100'
+                }`}
             />
             {deviceIdConfirmed ? (
               <span className="tabular-nums rounded-[4px] bg-[#2563EB]/15 px-1.5 sm:px-2 py-0.5 text-10 sm:text-11 font-semibold text-[#93C5FD] truncate max-w-[96px] sm:max-w-none">
@@ -172,11 +171,10 @@ export function AppShell({ children }: AppShellProps) {
             <Link
               to="/settings"
               aria-label="Pengaturan"
-              className={`inline-flex h-[30px] w-[30px] items-center justify-center rounded-[6px] bg-surface border transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2 ${
-                isSettings
-                  ? 'border-nav-active-dot text-[#93C5FD]'
-                  : 'border-outline-nav text-nav-active-label hover:border-borderHi hover:text-on-surface'
-              }`}
+              className={`inline-flex h-[30px] w-[30px] items-center justify-center rounded-[6px] bg-surface border transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2 ${isSettings
+                ? 'border-nav-active-dot text-[#93C5FD]'
+                : 'border-outline-nav text-nav-active-label hover:border-borderHi hover:text-on-surface'
+                }`}
             >
               <Settings className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             </Link>
@@ -185,7 +183,7 @@ export function AppShell({ children }: AppShellProps) {
         {demoMode ? <DemoBanner /> : null}
       </header>
 
-      <main className="w-full max-w-[1440px] 2xl:max-w-[1680px] mx-auto flex-1 px-4 sm:px-6 lg:px-8 pt-5 pb-[calc(96px+env(safe-area-inset-bottom))] sm:pb-[calc(112px+env(safe-area-inset-bottom))]">
+      <main className="w-full max-w-[1440px] 2xl:max-w-[1680px] mx-auto flex-1 px-4 sm:px-6 lg:px-8 pt-[calc(76px+env(safe-area-inset-top))] pb-[calc(96px+env(safe-area-inset-bottom))] sm:pb-[calc(112px+env(safe-area-inset-bottom))]">
         <PageTransition key={location.pathname}>{children}</PageTransition>
       </main>
 
@@ -211,9 +209,8 @@ export function AppShell({ children }: AppShellProps) {
                 style={{ transform: `translateX(${String(activeTabIndex * 100)}%)` }}
               >
                 <div
-                  className={`h-full w-full rounded-full aeris-liquid-glass-pill transition-transform duration-[360ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                    isMorphing ? 'scale-x-[1.14] scale-y-[0.92]' : 'scale-x-100 scale-y-100'
-                  }`}
+                  className={`h-full w-full rounded-full aeris-liquid-glass-pill transition-transform duration-[360ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${isMorphing ? 'scale-x-[1.14] scale-y-[0.92]' : 'scale-x-100 scale-y-100'
+                    }`}
                 />
               </div>
             ) : null}
@@ -226,19 +223,17 @@ export function AppShell({ children }: AppShellProps) {
                   to={tab.to}
                   end={tab.to === '/'}
                   className={({ isActive }) =>
-                    `relative z-10 flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[10px] sm:text-[11px] transition-[color,transform] duration-300 ease-out active:scale-[0.92] focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2 ${
-                      isActive
-                        ? 'text-white font-semibold scale-[1.06] drop-shadow-[0_1px_6px_rgba(255,255,255,0.25)]'
-                        : 'text-[#B2B7C4] font-medium hover:text-[#F3F4F6]'
+                    `relative z-10 flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[10px] sm:text-[11px] transition-[color,transform] duration-300 ease-out active:scale-[0.92] focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2 ${isActive
+                      ? 'text-white font-semibold scale-[1.06] drop-shadow-[0_1px_6px_rgba(255,255,255,0.25)]'
+                      : 'text-[#B2B7C4] font-medium hover:text-[#F3F4F6]'
                     }`
                   }
                 >
                   {({ isActive }) => (
                     <>
                       <Icon
-                        className={`h-4 w-4 shrink-0 transition-[color,transform] duration-300 ${
-                          isActive ? 'text-white' : 'text-[#B2B7C4]'
-                        }`}
+                        className={`h-4 w-4 shrink-0 transition-[color,transform] duration-300 ${isActive ? 'text-white' : 'text-[#B2B7C4]'
+                          }`}
                         strokeWidth={1.75}
                         aria-hidden="true"
                       />

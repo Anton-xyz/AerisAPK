@@ -11,13 +11,13 @@ export function LoginScreen() {
 
   return (
     <main className="aeris-min-h-screen w-full bg-bg text-on-surface flex flex-col justify-between aeris-overflow-clip">
-      <header className="h-[56px] border-b border-outline-nav">
-        <div className="w-full max-w-[1440px] 2xl:max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 h-full flex items-center justify-between gap-2">
+      <header className="fixed top-0 inset-x-0 z-30 bg-bg/85 backdrop-blur-xl border-b border-outline-nav pt-[env(safe-area-inset-top)]">
+        <div className="w-full max-w-[1440px] 2xl:max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 h-[56px] flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/aeris-logo.png"
               alt="AERIS"
-              className="h-8 sm:h-9 w-auto object-contain shrink-0 brightness-125 contrast-110 drop-shadow-[0_1px_10px_rgba(120,115,255,0.35)]"
+              className="h-6 sm:h-7 w-auto object-contain shrink-0 brightness-125 contrast-125"
             />
             <span className="text-14 sm:text-15 font-semibold tracking-tight text-on-surface truncate">
               AERIS Dashboard
@@ -26,19 +26,21 @@ export function LoginScreen() {
         </div>
       </header>
 
-      <div className="flex-1 flex items-center justify-center px-4 py-6">
+      <div className="flex-1 flex items-center justify-center px-4 pt-[calc(76px+env(safe-area-inset-top))] pb-6">
         <div className="aeris-card w-full max-w-[380px] p-5 sm:p-6">
-          <div className="flex items-center gap-3 mb-3">
+          <div className="flex items-center justify-center gap-2.5 sm:gap-3 mb-2">
             <img
               src="/aeris-logo.png"
               alt="AERIS"
-              className="h-10 sm:h-11 w-auto object-contain shrink-0 brightness-125 contrast-110 drop-shadow-[0_1px_10px_rgba(120,115,255,0.35)]"
+              className="w-7 h-7 sm:w-8 sm:h-8 object-contain shrink-0 brightness-125 contrast-125"
             />
             <h1 className="text-18 font-semibold tracking-tight text-on-surface">
               AERIS Dashboard
             </h1>
           </div>
-          <p className="text-12 text-nav-active-label mb-5">Masuk untuk melihat kondisi alat.</p>
+          <p className="text-12 text-center text-nav-active-label mb-5">
+            Masuk untuk melihat kondisi alat.
+          </p>
 
           {!configured ? (
             <div className="flex items-start gap-2.5 text-12 text-nav-active-label leading-relaxed border-t border-outline-nav pt-4">
