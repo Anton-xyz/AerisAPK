@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 function serveAssetsSrcInDev(): Plugin {
@@ -26,22 +26,30 @@ function serveAssetsSrcInDev(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), serveAssetsSrcInDev()],
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, 'src'),
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const deviceIdSecret = (env.VITE_DEVICE_ID_SECRET || env.DEVICE_ID_SECRET || '').trim();
+
+  return {
+    plugins: [react(), serveAssetsSrcInDev()],
+    define: {
+      'import.meta.env.VITE_DEVICE_ID_SECRET': JSON.stringify(deviceIdSecret),
     },
-  },
-  build: {
-    target: ['es2020', 'safari13', 'ios13'],
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          react: ['react', 'react-dom', 'react-router-dom'],
-          firebase: ['firebase/app', 'firebase/database', 'firebase/auth'],
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, 'src'),
+      },
+    },
+    build: {
+      target: ['es2020', 'safari13', 'ios13'],
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            react: ['react', 'react-dom', 'react-router-dom'],
+            firebase: ['firebase/app', 'firebase/database', 'firebase/auth'],
+          },
         },
       },
     },
-  },
+  };
 });

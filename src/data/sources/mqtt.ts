@@ -2,6 +2,7 @@ import type { MqttClient } from 'mqtt';
 import { useBackfillStore } from '@/data/backfillStore';
 import { useLiveStore, type NodeKey } from '@/data/liveStore';
 import type { DataSourceAdapter } from '@/data/sources/types';
+import { sanitizeRecipeCommand } from '@/features/ml/linUcbOptimizer';
 
 const DEFAULT_MQTT_URL = 'wss://w57dcd11.ala.asia-southeast1.emqxsl.com:8084/mqtt';
 
@@ -25,6 +26,41 @@ export async function publishMqttCommand(command: MqttCommand): Promise<void> {
   const topic = `aeris/${activeDeviceId}/command`;
   await new Promise<void>((resolve, reject) => {
     activeClient?.publish(topic, command, { qos: 0 }, (err) => {
+      if (err) {
+        reject(err);
+      } else {
+        resolve();
+      }
+    });
+  });
+}
+
+export interface MlRecipeCommandPayload {
+  recipeId: string;
+  absorbMin: number;
+  ptcEnabled: boolean;
+  regenTempC: number;
+}
+
+export async function publishMlRecipeCommand(recipe: MlRecipeCommandPayload): Promise<void> {
+  if (!activeClient || !activeClient.connected) {
+    throw new Error('MQTT belum terhubung ke broker. Periksa koneksi jaringan.');
+  }
+  const cleanId = activeDeviceId.trim();
+  if (!cleanId) {
+    throw new Error('Device ID kosong atau belum dipilih.');
+  }
+  const safeRecipe = sanitizeRecipeCommand(recipe);
+  const topic = `aeris/${cleanId}/command`;
+  const payload = JSON.stringify({
+    action: 'apply_ml_recipe',
+    recipeId: safeRecipe.recipeId,
+    absorbMin: safeRecipe.absorbMin,
+    ptcEnabled: safeRecipe.ptcEnabled,
+    regenTempC: safeRecipe.regenTempC,
+  });
+  await new Promise<void>((resolve, reject) => {
+    activeClient?.publish(topic, payload, { qos: 0 }, (err) => {
       if (err) {
         reject(err);
       } else {

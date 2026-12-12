@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { getLazyFirestore } from '@/data/firebase';
 import { useLiveStore } from '@/data/liveStore';
 
 export interface SavedDevice {
@@ -7,32 +8,44 @@ export interface SavedDevice {
   addedAt: string;
 }
 
-const STORAGE_DEVICES_KEY = 'aeris_saved_devices_v1';
-const STORAGE_ACTIVE_KEY = 'aeris_active_device_id_v1';
+const LEGACY_DEVICES_KEY = 'aeris_saved_devices_v1';
+const LEGACY_ACTIVE_KEY = 'aeris_active_device_id_v1';
+const DEVICES_KEY_PREFIX = 'aeris_saved_devices_v2:';
+const ACTIVE_KEY_PREFIX = 'aeris_active_device_id_v2:';
 
-function loadInitialDevices(): SavedDevice[] {
+let activeUnsubscribe: (() => void) | null = null;
+let bindSessionNonce = 0;
+
+function sanitizeDevices(raw: unknown): SavedDevice[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SavedDevice[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) continue;
+    const rec = item as Partial<SavedDevice>;
+    if (typeof rec.id !== 'string' || rec.id.trim().length === 0) continue;
+    const cleanId = rec.id.trim();
+    const cleanLabel = typeof rec.label === 'string' && rec.label.trim().length > 0 ? rec.label.trim() : undefined;
+    const addedAt = typeof rec.addedAt === 'string' && rec.addedAt ? rec.addedAt : new Date().toISOString();
+    out.push(cleanLabel ? { id: cleanId, label: cleanLabel, addedAt } : { id: cleanId, addedAt });
+  }
+  return out;
+}
+
+function loadDevicesFromKey(key: string): SavedDevice[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = window.localStorage.getItem(STORAGE_DEVICES_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is SavedDevice =>
-        typeof item === 'object' &&
-        item !== null &&
-        typeof (item as SavedDevice).id === 'string' &&
-        (item as SavedDevice).id.trim().length > 0,
-    );
+    return sanitizeDevices(JSON.parse(raw) as unknown);
   } catch {
     return [];
   }
 }
 
-function loadInitialActiveId(devices: SavedDevice[]): string | null {
-  if (typeof window === 'undefined') return null;
+function loadActiveIdFromKey(key: string, devices: SavedDevice[]): string | null {
+  if (typeof window === 'undefined') return devices[0]?.id ?? null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_ACTIVE_KEY);
+    const raw = window.localStorage.getItem(key);
     const cleaned = raw?.trim();
     if (cleaned && devices.some((d) => d.id === cleaned)) {
       return cleaned;
@@ -43,38 +56,211 @@ function loadInitialActiveId(devices: SavedDevice[]): string | null {
   }
 }
 
-function persistDevices(devices: SavedDevice[], activeDeviceId: string | null): void {
-  if (typeof window === 'undefined') return;
+function persistDevicesForUid(
+  uid: string | null,
+  devices: SavedDevice[],
+  activeDeviceId: string | null,
+): void {
+  if (typeof window === 'undefined' || !uid) return;
   try {
-    window.localStorage.setItem(STORAGE_DEVICES_KEY, JSON.stringify(devices));
+    window.localStorage.setItem(`${DEVICES_KEY_PREFIX}${uid}`, JSON.stringify(devices));
     if (activeDeviceId) {
-      window.localStorage.setItem(STORAGE_ACTIVE_KEY, activeDeviceId);
+      window.localStorage.setItem(`${ACTIVE_KEY_PREFIX}${uid}`, activeDeviceId);
     } else {
-      window.localStorage.removeItem(STORAGE_ACTIVE_KEY);
+      window.localStorage.removeItem(`${ACTIVE_KEY_PREFIX}${uid}`);
     }
   } catch {
-    // ignore storage errors
+    // Abaikan error storage pada mode privat / kuota penuh
   }
 }
 
-const initialDevices = loadInitialDevices();
-const initialActiveId = loadInitialActiveId(initialDevices);
+function clearLegacyKeys(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(LEGACY_DEVICES_KEY);
+    window.localStorage.removeItem(LEGACY_ACTIVE_KEY);
+  } catch {
+    // Abaikan error storage
+  }
+}
 
-if (initialActiveId) {
-  useLiveStore.getState().confirmDeviceId(initialActiveId);
+function syncLiveStoreDevice(activeId: string | null): void {
+  const live = useLiveStore.getState();
+  if (activeId) {
+    if (!live.deviceIdConfirmed || live.deviceId !== activeId) {
+      live.confirmDeviceId(activeId);
+    }
+  } else {
+    live.resetTelemetry();
+    useLiveStore.setState({ deviceIdConfirmed: false, deviceOnline: null });
+  }
+}
+
+async function syncDevicesToFirestore(
+  uid: string,
+  devices: SavedDevice[],
+  activeDeviceId: string | null,
+): Promise<void> {
+  try {
+    const db = await getLazyFirestore();
+    if (!db) return;
+    const { doc, setDoc } = await import('firebase/firestore');
+    const cleanDevices = sanitizeDevices(devices);
+    await setDoc(
+      doc(db, 'users', uid),
+      {
+        savedDevices: cleanDevices,
+        activeDeviceId,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true },
+    );
+  } catch {
+    // Non-blocking: cache lokal tetap tersimpan bila offline
+  }
 }
 
 export interface DeviceStoreState {
+  currentUid: string | null;
   devices: SavedDevice[];
   activeDeviceId: string | null;
+  bindUserDevices: (uid: string | null) => void;
   addDevice: (id: string, label?: string) => void;
   selectDevice: (id: string) => void;
   removeDevice: (id: string) => void;
 }
 
 export const useDeviceStore = create<DeviceStoreState>((set, get) => ({
-  devices: initialDevices,
-  activeDeviceId: initialActiveId,
+  currentUid: null,
+  devices: [],
+  activeDeviceId: null,
+
+  bindUserDevices: (uid) => {
+    const cleanUid = uid?.trim() || null;
+
+    if (cleanUid === null) {
+      bindSessionNonce += 1;
+      if (activeUnsubscribe) {
+        activeUnsubscribe();
+        activeUnsubscribe = null;
+      }
+      set({ currentUid: null, devices: [], activeDeviceId: null });
+      syncLiveStoreDevice(null);
+      return;
+    }
+
+    if (get().currentUid === cleanUid && activeUnsubscribe !== null) {
+      return;
+    }
+
+    bindSessionNonce += 1;
+    const myNonce = bindSessionNonce;
+    if (activeUnsubscribe) {
+      activeUnsubscribe();
+      activeUnsubscribe = null;
+    }
+
+    // 1. Muat cepat cache lokal v2:<uid>
+    let initialDevices = loadDevicesFromKey(`${DEVICES_KEY_PREFIX}${cleanUid}`);
+    let initialActive = loadActiveIdFromKey(`${ACTIVE_KEY_PREFIX}${cleanUid}`, initialDevices);
+    let migratedFromLegacy = false;
+
+    // 2. Migrasi satu kali dari key global lama jika cache v2:<uid> kosong
+    if (initialDevices.length === 0) {
+      const legacyDevices = loadDevicesFromKey(LEGACY_DEVICES_KEY);
+      if (legacyDevices.length > 0) {
+        initialDevices = legacyDevices;
+        initialActive = loadActiveIdFromKey(LEGACY_ACTIVE_KEY, legacyDevices);
+        persistDevicesForUid(cleanUid, initialDevices, initialActive);
+        clearLegacyKeys();
+        migratedFromLegacy = true;
+      }
+    }
+
+    set({
+      currentUid: cleanUid,
+      devices: initialDevices,
+      activeDeviceId: initialActive,
+    });
+    syncLiveStoreDevice(initialActive);
+
+    // 3. Sinkronisasi real-time Cloud Firestore (users/{uid})
+    void (async () => {
+      try {
+        const db = await getLazyFirestore();
+        if (!db || myNonce !== bindSessionNonce) return;
+
+        const { doc, onSnapshot, setDoc } = await import('firebase/firestore');
+        if (myNonce !== bindSessionNonce) return;
+
+        const userDocRef = doc(db, 'users', cleanUid);
+        let initialCheckDone = false;
+
+        const unsubscribe = onSnapshot(
+          userDocRef,
+          (snap) => {
+            if (myNonce !== bindSessionNonce) return;
+
+            if (snap.exists()) {
+              const data = snap.data() as {
+                savedDevices?: unknown;
+                activeDeviceId?: unknown;
+              };
+              const cloudDevices = sanitizeDevices(data.savedDevices);
+              const rawActive =
+                typeof data.activeDeviceId === 'string' ? data.activeDeviceId.trim() : null;
+              const cloudActive =
+                rawActive && cloudDevices.some((d) => d.id === rawActive)
+                  ? rawActive
+                  : (cloudDevices[0]?.id ?? null);
+
+              persistDevicesForUid(cleanUid, cloudDevices, cloudActive);
+              set({
+                currentUid: cleanUid,
+                devices: cloudDevices,
+                activeDeviceId: cloudActive,
+              });
+              syncLiveStoreDevice(cloudActive);
+
+              if (!initialCheckDone && migratedFromLegacy) {
+                clearLegacyKeys();
+              }
+              initialCheckDone = true;
+              return;
+            }
+
+            if (!initialCheckDone) {
+              initialCheckDone = true;
+              const cur = get();
+              if (cur.currentUid === cleanUid && cur.devices.length > 0) {
+                void setDoc(
+                  userDocRef,
+                  {
+                    savedDevices: sanitizeDevices(cur.devices),
+                    activeDeviceId: cur.activeDeviceId,
+                    updatedAt: new Date().toISOString(),
+                  },
+                  { merge: true },
+                ).catch(() => undefined);
+                clearLegacyKeys();
+              }
+            }
+          },
+          () => {
+            // Abaikan error listener Firestore agar cache lokal tetap bekerja
+          },
+        );
+
+        if (myNonce !== bindSessionNonce) {
+          unsubscribe();
+          return;
+        }
+        activeUnsubscribe = unsubscribe;
+      } catch {
+        // Fallback aman ke cache lokal
+      }
+    })();
+  },
 
   addDevice: (id, label) => {
     const cleanedId = id.trim();
@@ -85,17 +271,33 @@ export const useDeviceStore = create<DeviceStoreState>((set, get) => ({
     let nextDevices: SavedDevice[];
     if (idx >= 0) {
       nextDevices = existing.map((d, i) =>
-        i === idx ? { ...d, label: cleanedLabel ?? d.label } : d,
+        i === idx
+          ? {
+              id: d.id,
+              addedAt: d.addedAt,
+              ...(cleanedLabel ?? d.label ? { label: cleanedLabel ?? d.label } : {}),
+            }
+          : d,
       );
     } else {
       nextDevices = [
         ...existing,
-        { id: cleanedId, label: cleanedLabel, addedAt: new Date().toISOString() },
+        {
+          id: cleanedId,
+          addedAt: new Date().toISOString(),
+          ...(cleanedLabel ? { label: cleanedLabel } : {}),
+        },
       ];
     }
-    persistDevices(nextDevices, cleanedId);
+
+    const uid = get().currentUid;
+    persistDevicesForUid(uid, nextDevices, cleanedId);
     set({ devices: nextDevices, activeDeviceId: cleanedId });
-    useLiveStore.getState().confirmDeviceId(cleanedId);
+    syncLiveStoreDevice(cleanedId);
+
+    if (uid) {
+      void syncDevicesToFirestore(uid, nextDevices, cleanedId);
+    }
   },
 
   selectDevice: (id) => {
@@ -103,25 +305,32 @@ export const useDeviceStore = create<DeviceStoreState>((set, get) => ({
     if (!cleanedId) return;
     const exists = get().devices.some((d) => d.id === cleanedId);
     if (!exists) return;
-    persistDevices(get().devices, cleanedId);
+
+    const uid = get().currentUid;
+    persistDevicesForUid(uid, get().devices, cleanedId);
     set({ activeDeviceId: cleanedId });
-    useLiveStore.getState().confirmDeviceId(cleanedId);
+    syncLiveStoreDevice(cleanedId);
+
+    if (uid) {
+      void syncDevicesToFirestore(uid, get().devices, cleanedId);
+    }
   },
 
   removeDevice: (id) => {
     const nextDevices = get().devices.filter((d) => d.id !== id);
     const wasActive = get().activeDeviceId === id;
     const nextActiveId = wasActive ? (nextDevices[0]?.id ?? null) : get().activeDeviceId;
-    persistDevices(nextDevices, nextActiveId);
+
+    const uid = get().currentUid;
+    persistDevicesForUid(uid, nextDevices, nextActiveId);
     set({ devices: nextDevices, activeDeviceId: nextActiveId });
 
     if (wasActive) {
-      if (nextActiveId) {
-        useLiveStore.getState().confirmDeviceId(nextActiveId);
-      } else {
-        useLiveStore.getState().resetTelemetry();
-        useLiveStore.setState({ deviceIdConfirmed: false, deviceOnline: null });
-      }
+      syncLiveStoreDevice(nextActiveId);
+    }
+
+    if (uid) {
+      void syncDevicesToFirestore(uid, nextDevices, nextActiveId);
     }
   },
 }));

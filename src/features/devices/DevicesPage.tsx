@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Check, Cpu, Plus, Trash2 } from 'lucide-react';
+import { formatDeviceIdValidationError, validateDeviceId } from '@/data/deviceIdValidation';
 import { useDeviceStore } from '@/data/deviceStore';
 import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
@@ -30,13 +31,18 @@ export function DevicesPage() {
 
   const handleAdd = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const cleaned = draftId.trim();
+    const cleaned = draftId.trim().toUpperCase();
     if (!cleaned) {
       setError('ID perangkat wajib diisi.');
       return;
     }
+    const check = validateDeviceId(cleaned);
+    if (!check.valid) {
+      setError(formatDeviceIdValidationError(check.reason));
+      return;
+    }
     setError(null);
-    addDevice(cleaned, draftLabel);
+    addDevice(check.normalizedId, draftLabel);
     setDraftId('');
     setDraftLabel('');
   };
@@ -62,7 +68,7 @@ export function DevicesPage() {
                   if (error) setError(null);
                   setDraftId(e.target.value);
                 }}
-                placeholder="Contoh: A4F91C"
+                placeholder="AERIS-XXXX-XXXX"
                 className="min-h-[42px] rounded-[8px] bg-bg border border-borderHi px-3 py-2 text-12 text-on-surface placeholder:text-on-surface-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
               />
             </label>

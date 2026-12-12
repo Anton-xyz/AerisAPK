@@ -11,6 +11,7 @@ import {
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth';
+import { useDeviceStore } from '@/data/deviceStore';
 import { firebaseServices } from '@/data/firebase';
 
 export interface AuthUserProfile {
@@ -140,6 +141,7 @@ if (firebaseServices.auth) {
   });
 
   onAuthStateChanged(auth, (firebaseUser) => {
+    useDeviceStore.getState().bindUserDevices(firebaseUser ? firebaseUser.uid : null);
     useAuthStore.setState({
       user: toUserProfile(firebaseUser),
       initialized: true,

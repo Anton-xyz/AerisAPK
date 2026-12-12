@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ExternalLink, History, Link2, LogOut, User as UserIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '@/data/authStore';
+import { formatDeviceIdValidationError, validateDeviceId } from '@/data/deviceIdValidation';
 import { useDeviceStore } from '@/data/deviceStore';
 import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
@@ -74,11 +75,22 @@ export function SettingsPage() {
   };
 
   const [draftId, setDraftId] = useState(deviceIdConfirmed ? deviceId : '');
+  const [deviceError, setDeviceError] = useState<string | null>(null);
 
   const handleSaveDeviceId = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!draftId.trim()) return;
-    useDeviceStore.getState().addDevice(draftId);
+    const cleaned = draftId.trim().toUpperCase();
+    if (!cleaned) {
+      setDeviceError('ID perangkat wajib diisi.');
+      return;
+    }
+    const check = validateDeviceId(cleaned);
+    if (!check.valid) {
+      setDeviceError(formatDeviceIdValidationError(check.reason));
+      return;
+    }
+    setDeviceError(null);
+    useDeviceStore.getState().addDevice(check.normalizedId);
   };
 
   return (
@@ -117,21 +129,33 @@ export function SettingsPage() {
         <div className="flex flex-col gap-3.5 min-w-0">
       {/* Perangkat Target */}
       <Panel title="Perangkat Target">
-        <form onSubmit={handleSaveDeviceId} className="flex flex-col sm:flex-row sm:items-end gap-2">
-          <label className="flex-1 min-w-0 flex flex-col gap-1">
-            <span className="text-11 text-on-surface-muted">ID Perangkat</span>
-            <input
-              type="text"
-              value={draftId}
-              onChange={(e) => {
-                setDraftId(e.target.value);
-              }}
-              className="min-h-[44px] w-full rounded-[8px] bg-bg border border-borderHi px-3.5 text-12 font-semibold tabular-nums text-on-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
-            />
-          </label>
-          <Button type="submit" variant="primary" className="min-h-[44px] w-full sm:w-auto">
-            Terapkan
-          </Button>
+        <form onSubmit={handleSaveDeviceId} className="flex flex-col gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+            <label className="flex-1 min-w-0 flex flex-col gap-1">
+              <span className="text-11 text-on-surface-muted">ID Perangkat</span>
+              <input
+                type="text"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder="AERIS-XXXX-XXXX"
+                value={draftId}
+                onChange={(e) => {
+                  if (deviceError) setDeviceError(null);
+                  setDraftId(e.target.value);
+                }}
+                className="min-h-[44px] w-full rounded-[8px] bg-bg border border-borderHi px-3.5 text-12 font-semibold tabular-nums text-on-surface placeholder:text-on-surface-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
+              />
+            </label>
+            <Button type="submit" variant="primary" className="min-h-[44px] w-full sm:w-auto">
+              Terapkan
+            </Button>
+          </div>
+          {deviceError ? (
+            <p className="text-11 text-error" role="alert">
+              {deviceError}
+            </p>
+          ) : null}
         </form>
       </Panel>
 

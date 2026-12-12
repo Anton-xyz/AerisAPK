@@ -1,9 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { Activity, Box, Cpu, HeartPulse, LayoutDashboard, Settings } from 'lucide-react';
+import {
+  Activity,
+  Box,
+  Check,
+  ChevronDown,
+  Cpu,
+  HeartPulse,
+  LayoutDashboard,
+  Settings,
+} from 'lucide-react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useBackOverlayStore } from '@/data/backOverlayStore';
+import { useDeviceStore } from '@/data/deviceStore';
 import { useLiveStore } from '@/data/liveStore';
 import { DemoBanner, PageTransition } from '@/design';
 
@@ -14,6 +24,7 @@ export interface AppShellProps {
 const ENABLE_DEV_ROUTES = import.meta.env.DEV || import.meta.env.VITE_DEV_ROUTES === 'true';
 
 const DEV_LINKS = [
+  { to: '/dev/device-id', label: '/dev/device-id' },
   { to: '/dev/ui', label: '/dev/ui' },
   { to: '/dev/data', label: '/dev/data' },
   { to: '/dev/models', label: '/dev/models' },
@@ -32,6 +43,8 @@ export function AppShell({ children }: AppShellProps) {
   const demoMode = useLiveStore((s) => s.demoMode);
   const deviceId = useLiveStore((s) => s.deviceId);
   const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
+  const devices = useDeviceStore((s) => s.devices);
+  const selectDevice = useDeviceStore((s) => s.selectDevice);
   const location = useLocation();
   const navigate = useNavigate();
   const isSettings = location.pathname === '/settings';
@@ -39,6 +52,8 @@ export function AppShell({ children }: AppShellProps) {
     tab.to === '/' ? location.pathname === '/' : location.pathname.startsWith(tab.to),
   );
   const [devMenuOpen, setDevMenuOpen] = useState(false);
+  const [deviceMenuOpen, setDeviceMenuOpen] = useState(false);
+  const deviceMenuRef = useRef<HTMLDivElement | null>(null);
   const [exitToast, setExitToast] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [isMorphing, setIsMorphing] = useState(false);
@@ -79,6 +94,31 @@ export function AppShell({ children }: AppShellProps) {
     });
   }, [devMenuOpen]);
 
+  // Close quick device switcher on back button, Escape, or outside click
+  useEffect(() => {
+    if (!deviceMenuOpen) return;
+    const unregister = useBackOverlayStore.getState().register(() => {
+      setDeviceMenuOpen(false);
+    });
+    const onPointerDown = (e: PointerEvent) => {
+      if (deviceMenuRef.current && !deviceMenuRef.current.contains(e.target as Node)) {
+        setDeviceMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDeviceMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      unregister();
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [deviceMenuOpen]);
+
   // Android hardware back button handling
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
@@ -116,11 +156,10 @@ export function AppShell({ children }: AppShellProps) {
   return (
     <div className="min-h-screen bg-bg text-on-surface flex flex-col aeris-overflow-clip">
       <header
-        className={`fixed top-0 inset-x-0 z-40 border-b pt-[env(safe-area-inset-top)] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-          scrolled
-            ? 'bg-[#0A0B0E]/65 backdrop-blur-2xl backdrop-saturate-150 border-white/10 shadow-[0_8px_28px_rgba(0,0,0,0.45)]'
-            : 'bg-bg border-outline-nav'
-        }`}
+        className={`fixed top-0 inset-x-0 z-40 border-b pt-[env(safe-area-inset-top)] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${scrolled
+          ? 'bg-[#0A0B0E]/65 backdrop-blur-2xl backdrop-saturate-150 border-white/10 shadow-[0_8px_28px_rgba(0,0,0,0.45)]'
+          : 'bg-bg border-outline-nav'
+          }`}
       >
         <div className="w-full max-w-[1440px] 2xl:max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 h-[56px] flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
@@ -131,9 +170,78 @@ export function AppShell({ children }: AppShellProps) {
                 }`}
             />
             {deviceIdConfirmed ? (
-              <span className="tabular-nums rounded-[4px] bg-[#2563EB]/15 px-1.5 sm:px-2 py-0.5 text-10 sm:text-11 font-semibold text-[#93C5FD] truncate max-w-[96px] sm:max-w-none">
-                {deviceId}
-              </span>
+              <div ref={deviceMenuRef} className="relative">
+                <button
+                  type="button"
+                  aria-expanded={deviceMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => {
+                    setDeviceMenuOpen((v) => !v);
+                  }}
+                  className="inline-flex items-center gap-1 tabular-nums rounded-[6px] bg-[#2563EB]/15 border border-[#2563EB]/25 px-2 py-1 text-10 sm:text-11 font-semibold text-[#93C5FD] hover:bg-[#2563EB]/25 active:scale-[0.97] transition-[transform,background-color] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
+                >
+                  <span className="truncate max-w-[84px] sm:max-w-[140px]">{deviceId}</span>
+                  <ChevronDown
+                    className={`h-3 w-3 shrink-0 transition-transform duration-150 ${deviceMenuOpen ? 'rotate-180' : ''
+                      }`}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                </button>
+
+                {deviceMenuOpen ? (
+                  <div
+                    role="menu"
+                    className="aeris-card absolute left-0 top-9 z-50 w-56 p-1.5 flex flex-col border border-borderHi shadow-[0_14px_32px_rgba(0,0,0,0.65)]"
+                  >
+                    <div className="px-2.5 py-1 text-10 font-medium text-on-surface-muted">
+                      Pilih Perangkat ({String(devices.length)})
+                    </div>
+                    <div className="flex flex-col gap-0.5 max-h-56 overflow-y-auto">
+                      {devices.map((dev) => {
+                        const isActive = dev.id === deviceId;
+                        return (
+                          <button
+                            key={dev.id}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={isActive}
+                            onClick={() => {
+                              selectDevice(dev.id);
+                              setDeviceMenuOpen(false);
+                            }}
+                            className={`flex items-center justify-between gap-2 rounded-[6px] px-2.5 py-2 text-left text-12 transition-colors ${isActive
+                              ? 'bg-[#2563EB]/15 text-on-surface font-semibold'
+                              : 'text-nav-active-label hover:bg-white/[0.05] hover:text-on-surface'
+                              }`}
+                          >
+                            <div className="flex flex-col min-w-0">
+                              <span className="tabular-nums truncate">{dev.id}</span>
+                              {dev.label ? (
+                                <span className="text-10 text-on-surface-muted truncate">
+                                  {dev.label}
+                                </span>
+                              ) : null}
+                            </div>
+                            {isActive ? (
+                              <Check className="h-3.5 w-3.5 shrink-0 text-[#93C5FD]" strokeWidth={2} />
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <Link
+                      to="/devices"
+                      onClick={() => {
+                        setDeviceMenuOpen(false);
+                      }}
+                      className="mt-1 border-t border-outline-nav px-2.5 py-2 text-11 font-medium text-[#93C5FD] hover:bg-white/[0.04] rounded-b-[6px]"
+                    >
+                      Kelola Perangkat →
+                    </Link>
+                  </div>
+                ) : null}
+              </div>
             ) : null}
           </div>
 

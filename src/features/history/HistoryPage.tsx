@@ -112,6 +112,12 @@ export default function HistoryPage() {
   const [points, setPoints] = useState<HistoryPoint[]>([]);
   const [queriedOnce, setQueriedOnce] = useState(false);
 
+  useEffect(() => {
+    setPoints([]);
+    setQueriedOnce(false);
+    setError(null);
+  }, [deviceId]);
+
   const hourlyBars = useMemo(() => computeHourlyAverages(points), [points]);
 
   const [confirmCleanupOpen, setConfirmCleanupOpen] = useState(false);
@@ -259,7 +265,8 @@ export default function HistoryPage() {
         await import('firebase/firestore');
 
       const selectedOpt =
-        CLEANUP_OPTIONS.find((opt) => opt.id === cleanupRange) ?? CLEANUP_OPTIONS[0]!;
+        CLEANUP_OPTIONS.find((opt) => opt.id === cleanupRange) ?? CLEANUP_OPTIONS[0];
+      if (!selectedOpt) return;
       const cutoffIso = new Date(Date.now() - selectedOpt.durationMs).toISOString();
 
       const colRef = collection(db, 'devices', deviceId, 'telemetry');

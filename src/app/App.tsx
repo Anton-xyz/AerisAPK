@@ -29,6 +29,9 @@ const DevModelsPage = ENABLE_DEV_ROUTES ? lazy(() => import('@/three/DevModelsPa
 const DevUiPage = ENABLE_DEV_ROUTES ? lazy(() => import('@/design/DevUiPage')) : null;
 const DevDataPage = ENABLE_DEV_ROUTES ? lazy(() => import('@/data/DevDataPage')) : null;
 const DevThreePage = ENABLE_DEV_ROUTES ? lazy(() => import('@/three/DevThreePage')) : null;
+const DevDeviceIdPage = ENABLE_DEV_ROUTES
+  ? lazy(() => import('@/features/devices/DevDeviceIdPage'))
+  : null;
 
 const LivePage = lazy(() => import('@/features/live/LivePage'));
 const CellsPage = lazy(() => import('@/features/cells/CellsPage'));
@@ -157,6 +160,22 @@ export function App() {
                   }
                 >
                   <DevThreePage />
+                </Suspense>
+              }
+            />
+          ) : null}
+          {ENABLE_DEV_ROUTES && DevDeviceIdPage ? (
+            <Route
+              path="/dev/device-id"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="min-h-screen bg-ink-950 text-text-mid flex items-center justify-center text-13">
+                      Memuat generator Device ID...
+                    </div>
+                  }
+                >
+                  <DevDeviceIdPage />
                 </Suspense>
               }
             />

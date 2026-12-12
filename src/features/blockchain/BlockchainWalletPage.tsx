@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, RotateCcw } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useAuthStore } from '@/data/authStore';
+import { getLazyFirestore } from '@/data/firebase';
 import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
 import { Button, EmptyState, Panel, ScrollReveal, StaggerItem, StatusPill } from '@/design';
@@ -21,7 +23,7 @@ interface StoredBlockchainState {
 }
 
 const STORAGE_PREFIX = 'aeris-carbon-blockchain-v2:';
-const MAX_BLOCKS = 40;
+const MAX_BLOCKS = 50;
 const AUTO_RECORD_INTERVAL_MS = 60_000;
 
 function safeNumber(value: number, fallback = 0): number {
@@ -43,49 +45,56 @@ function formatTime(iso: string): string {
   return d.toLocaleTimeString('id-ID', { hour12: false });
 }
 
-function saveState(deviceId: string, state: StoredBlockchainState): void {
+function buildStorageKey(uid: string | null, deviceId: string): string {
+  return `${STORAGE_PREFIX}${uid || 'guest'}:${deviceId}`;
+}
+
+function sanitizeBlocks(raw: unknown): BlockchainBlock[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as Partial<BlockchainBlock>[])
+    .filter(
+      (b) =>
+        typeof b.blockNumber === 'number' &&
+        typeof b.ts === 'string' &&
+        typeof b.co2Ppm === 'number' &&
+        Number.isFinite(b.co2Ppm) &&
+        b.co2Ppm > 0,
+    )
+    .slice(0, MAX_BLOCKS)
+    .map((b) => ({
+      blockNumber: b.blockNumber as number,
+      ts: b.ts as string,
+      co2Ppm: b.co2Ppm as number,
+      tempC: typeof b.tempC === 'number' && Number.isFinite(b.tempC) ? b.tempC : null,
+      gramsCo2:
+        typeof b.gramsCo2 === 'number' && Number.isFinite(b.gramsCo2)
+          ? b.gramsCo2
+          : estimateGramsFromPpm(b.co2Ppm as number),
+      actEarned:
+        typeof b.actEarned === 'number' && Number.isFinite(b.actEarned)
+          ? b.actEarned
+          : gramsToAct(estimateGramsFromPpm(b.co2Ppm as number)),
+    }));
+}
+
+function saveLocalState(uid: string | null, deviceId: string, state: StoredBlockchainState): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(`${STORAGE_PREFIX}${deviceId}`, JSON.stringify(state));
+    window.localStorage.setItem(buildStorageKey(uid, deviceId), JSON.stringify(state));
   } catch {
     // Abaikan jika storage penuh atau diblokir mode privat
   }
 }
 
-function loadState(deviceId: string): StoredBlockchainState {
+function loadLocalState(uid: string | null, deviceId: string): StoredBlockchainState {
   const empty: StoredBlockchainState = { blocks: [], lastProcessedTs: null };
   if (typeof window === 'undefined') return empty;
   try {
-    const raw = window.localStorage.getItem(`${STORAGE_PREFIX}${deviceId}`);
+    const raw = window.localStorage.getItem(buildStorageKey(uid, deviceId));
     if (!raw) return empty;
     const parsed = JSON.parse(raw) as Partial<StoredBlockchainState>;
-    const blocks = Array.isArray(parsed.blocks)
-      ? (parsed.blocks as Partial<BlockchainBlock>[])
-          .filter(
-            (b) =>
-              typeof b.blockNumber === 'number' &&
-              typeof b.ts === 'string' &&
-              typeof b.co2Ppm === 'number' &&
-              Number.isFinite(b.co2Ppm) &&
-              b.co2Ppm > 0,
-          )
-          .map((b) => ({
-            blockNumber: b.blockNumber as number,
-            ts: b.ts as string,
-            co2Ppm: b.co2Ppm as number,
-            tempC: typeof b.tempC === 'number' && Number.isFinite(b.tempC) ? b.tempC : null,
-            gramsCo2:
-              typeof b.gramsCo2 === 'number' && Number.isFinite(b.gramsCo2)
-                ? b.gramsCo2
-                : estimateGramsFromPpm(b.co2Ppm as number),
-            actEarned:
-              typeof b.actEarned === 'number' && Number.isFinite(b.actEarned)
-                ? b.actEarned
-                : gramsToAct(estimateGramsFromPpm(b.co2Ppm as number)),
-          }))
-      : [];
     return {
-      blocks,
+      blocks: sanitizeBlocks(parsed.blocks),
       lastProcessedTs: typeof parsed.lastProcessedTs === 'string' ? parsed.lastProcessedTs : null,
     };
   } catch {
@@ -93,8 +102,32 @@ function loadState(deviceId: string): StoredBlockchainState {
   }
 }
 
+async function syncBlockchainToFirestore(
+  uid: string,
+  deviceId: string,
+  state: StoredBlockchainState,
+): Promise<void> {
+  try {
+    const db = await getLazyFirestore();
+    if (!db) return;
+    const { doc, setDoc } = await import('firebase/firestore');
+    await setDoc(
+      doc(db, 'users', uid, 'blockchain', deviceId),
+      {
+        blocks: state.blocks.slice(0, MAX_BLOCKS),
+        lastProcessedTs: state.lastProcessedTs,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true },
+    );
+  } catch {
+    // Non-blocking fallback ke localStorage saat offline
+  }
+}
+
 export function BlockchainWalletPage() {
   const nowMs = useNowMs();
+  const uid = useAuthStore((s) => s.user?.uid ?? null);
   const deviceId = useLiveStore((s) => s.deviceId);
   const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
   const mqttClientConnected = useLiveStore((s) => s.mqttClientConnected);
@@ -103,13 +136,64 @@ export function BlockchainWalletPage() {
   const env = useLiveStore((s) => s.environment);
   const cell01 = useLiveStore((s) => s.cell_01);
 
-  const [stored, setStored] = useState<StoredBlockchainState>(() => loadState(deviceId));
+  const [stored, setStored] = useState<StoredBlockchainState>(() => loadLocalState(uid, deviceId));
   const [expandedBlock, setExpandedBlock] = useState<number | null>(null);
 
+  // Sinkronkan riwayat blok per uid + deviceId dari cache lokal dan Cloud Firestore
   useEffect(() => {
-    setStored(loadState(deviceId));
+    const localInitial = loadLocalState(uid, deviceId);
+    setStored(localInitial);
     setExpandedBlock(null);
-  }, [deviceId]);
+
+    if (!uid || !deviceIdConfirmed) return;
+
+    const controller = new AbortController();
+    const isAborted = (): boolean => controller.signal.aborted;
+    let unsubscribe: (() => void) | null = null;
+
+    void (async () => {
+      try {
+        const db = await getLazyFirestore();
+        if (!db || isAborted()) return;
+        const { doc, onSnapshot } = await import('firebase/firestore');
+        if (isAborted()) return;
+
+        const docRef = doc(db, 'users', uid, 'blockchain', deviceId);
+        const unsub = onSnapshot(
+          docRef,
+          (snap) => {
+            if (isAborted() || !snap.exists()) return;
+            const data = snap.data() as {
+              blocks?: unknown;
+              lastProcessedTs?: unknown;
+            };
+            const cloudState: StoredBlockchainState = {
+              blocks: sanitizeBlocks(data.blocks),
+              lastProcessedTs:
+                typeof data.lastProcessedTs === 'string' ? data.lastProcessedTs : null,
+            };
+            saveLocalState(uid, deviceId, cloudState);
+            setStored(cloudState);
+          },
+          () => {
+            // Abaikan error listener Firestore agar cache lokal tetap aktif
+          },
+        );
+        if (isAborted()) {
+          unsub();
+          return;
+        }
+        unsubscribe = unsub;
+      } catch {
+        // Fallback aman ke localStorage
+      }
+    })();
+
+    return () => {
+      controller.abort();
+      unsubscribe?.();
+    };
+  }, [uid, deviceId, deviceIdConfirmed]);
 
   const devStatus = evaluateDeviceStatus({
     connectionOnline: deviceOnline,
@@ -161,10 +245,23 @@ export function BlockchainWalletPage() {
         blocks: [entry, ...prev.blocks].slice(0, MAX_BLOCKS),
         lastProcessedTs: packetTs,
       };
-      saveState(deviceId, nextState);
+      saveLocalState(uid, deviceId, nextState);
+      if (uid) {
+        void syncBlockchainToFirestore(uid, deviceId, nextState);
+      }
       return nextState;
     });
-  }, [isSynced, co2Valid, co2Ppm, snapTemp, packetTs, deviceId, stored.blocks, stored.lastProcessedTs]);
+  }, [
+    isSynced,
+    co2Valid,
+    co2Ppm,
+    snapTemp,
+    packetTs,
+    uid,
+    deviceId,
+    stored.blocks,
+    stored.lastProcessedTs,
+  ]);
 
   const totals = useMemo(() => {
     const grams = stored.blocks.reduce((acc, b) => acc + safeNumber(b.gramsCo2, 0), 0);
@@ -196,7 +293,10 @@ export function BlockchainWalletPage() {
       blocks: [],
       lastProcessedTs: packetTs,
     };
-    saveState(deviceId, cleared);
+    saveLocalState(uid, deviceId, cleared);
+    if (uid) {
+      void syncBlockchainToFirestore(uid, deviceId, cleared);
+    }
     setStored(cleared);
     setExpandedBlock(null);
   };
