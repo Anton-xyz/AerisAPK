@@ -8,7 +8,6 @@ import {
   PhaseIndicator,
   RangeBar,
   RingGauge,
-  Skeleton,
   WidgetCard,
   type RingGaugeStatus,
 } from '@/design';
@@ -83,7 +82,6 @@ export function CellsPage() {
   const deviceOnline = useLiveStore((s) => s.deviceOnline);
   const lastUpdate = useLiveStore((s) => s.lastUpdate);
   const envTs = useLiveStore((s) => s.environment.data?.ts ?? null);
-  const demoMode = useLiveStore((s) => s.demoMode);
 
   const devStatus = evaluateDeviceStatus({
     connectionOnline: deviceOnline,
@@ -99,8 +97,6 @@ export function CellsPage() {
     sensorStatus: cellSlot.data?.sensor_status,
     invalidPayload: cellSlot.invalid,
   });
-
-  const isLoading = !lastUpdate && !cellSlot.data && !demoMode;
 
   if (!deviceIdConfirmed) {
     return <AddDevicePrompt pageTitle="Inspeksi Unit" />;
@@ -157,10 +153,7 @@ export function CellsPage() {
           </Panel>
 
           <div className="lg:col-span-5 flex flex-col gap-3.5 min-w-0">
-            {isLoading ? (
-              <Skeleton height={150} />
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-3.5">
                 <WidgetCard
                   label={`Suhu ${activeUnitLabel}`}
                   value={
@@ -183,9 +176,9 @@ export function CellsPage() {
                         : null
                     }
                     min={15}
-                    max={95}
-                    warnAbove={80}
-                    faultAbove={95}
+                    max={110}
+                    warnAbove={85}
+                    faultAbove={110}
                     unit="°C"
                   />
                 </WidgetCard>
@@ -239,14 +232,13 @@ export function CellsPage() {
                           <span>
                             Fase: {devStatus.freshness === 'offline' ? '—' : meta.text}
                           </span>
-                          <span className="tabular-nums">Batas 15–95 °C</span>
+                          <span className="tabular-nums">Batas 15–110 °C</span>
                         </div>
                       </div>
                     );
                   })()}
                 </WidgetCard>
               </div>
-            )}
 
             <Panel title="Fase Operasi Aktif">
               <PhaseIndicator phase={cellSlot.data?.phase ?? 'unknown'} />

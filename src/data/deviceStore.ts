@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { normalizeDeviceId } from '@/data/deviceIdValidation';
 import { getLazyFirestore } from '@/data/firebase';
 import { useLiveStore } from '@/data/liveStore';
 
@@ -19,11 +20,14 @@ let bindSessionNonce = 0;
 function sanitizeDevices(raw: unknown): SavedDevice[] {
   if (!Array.isArray(raw)) return [];
   const out: SavedDevice[] = [];
+  const seen = new Set<string>();
   for (const item of raw) {
     if (typeof item !== 'object' || item === null) continue;
     const rec = item as Partial<SavedDevice>;
     if (typeof rec.id !== 'string' || rec.id.trim().length === 0) continue;
-    const cleanId = rec.id.trim();
+    const cleanId = normalizeDeviceId(rec.id);
+    if (seen.has(cleanId)) continue;
+    seen.add(cleanId);
     const cleanLabel = typeof rec.label === 'string' && rec.label.trim().length > 0 ? rec.label.trim() : undefined;
     const addedAt = typeof rec.addedAt === 'string' && rec.addedAt ? rec.addedAt : new Date().toISOString();
     out.push(cleanLabel ? { id: cleanId, label: cleanLabel, addedAt } : { id: cleanId, addedAt });
@@ -46,7 +50,7 @@ function loadActiveIdFromKey(key: string, devices: SavedDevice[]): string | null
   if (typeof window === 'undefined') return devices[0]?.id ?? null;
   try {
     const raw = window.localStorage.getItem(key);
-    const cleaned = raw?.trim();
+    const cleaned = raw?.trim() ? normalizeDeviceId(raw) : '';
     if (cleaned && devices.some((d) => d.id === cleaned)) {
       return cleaned;
     }
@@ -208,7 +212,9 @@ export const useDeviceStore = create<DeviceStoreState>((set, get) => ({
               };
               const cloudDevices = sanitizeDevices(data.savedDevices);
               const rawActive =
-                typeof data.activeDeviceId === 'string' ? data.activeDeviceId.trim() : null;
+                typeof data.activeDeviceId === 'string' && data.activeDeviceId.trim()
+                  ? normalizeDeviceId(data.activeDeviceId)
+                  : null;
               const cloudActive =
                 rawActive && cloudDevices.some((d) => d.id === rawActive)
                   ? rawActive
@@ -263,8 +269,8 @@ export const useDeviceStore = create<DeviceStoreState>((set, get) => ({
   },
 
   addDevice: (id, label) => {
-    const cleanedId = id.trim();
-    if (!cleanedId) return;
+    if (!id.trim()) return;
+    const cleanedId = normalizeDeviceId(id);
     const cleanedLabel = label?.trim() || undefined;
     const existing = get().devices;
     const idx = existing.findIndex((d) => d.id === cleanedId);
@@ -301,8 +307,8 @@ export const useDeviceStore = create<DeviceStoreState>((set, get) => ({
   },
 
   selectDevice: (id) => {
-    const cleanedId = id.trim();
-    if (!cleanedId) return;
+    if (!id.trim()) return;
+    const cleanedId = normalizeDeviceId(id);
     const exists = get().devices.some((d) => d.id === cleanedId);
     if (!exists) return;
 

@@ -1,5 +1,6 @@
 import type { MqttClient } from 'mqtt';
 import { useBackfillStore } from '@/data/backfillStore';
+import { DEFAULT_DEVICE_ID } from '@/data/deviceIdValidation';
 import { useLiveStore, type NodeKey } from '@/data/liveStore';
 import type { DataSourceAdapter } from '@/data/sources/types';
 import { sanitizeRecipeCommand } from '@/features/ml/linUcbOptimizer';
@@ -19,13 +20,23 @@ export type MqttCommand =
 let activeClient: MqttClient | null = null;
 let activeDeviceId = '';
 
+export function reconnectMqttIfDisconnected(): void {
+  if (activeClient && !activeClient.connected) {
+    try {
+      activeClient.reconnect();
+    } catch {
+      // Abaikan jika client sedang dalam proses teardown
+    }
+  }
+}
+
 export async function publishMqttCommand(command: MqttCommand): Promise<void> {
   if (!activeClient || !activeClient.connected || !activeDeviceId) {
     throw new Error('MQTT belum terhubung ke broker.');
   }
   const topic = `aeris/${activeDeviceId}/command`;
   await new Promise<void>((resolve, reject) => {
-    activeClient?.publish(topic, command, { qos: 0 }, (err) => {
+    activeClient?.publish(topic, command, { qos: 0, retain: false }, (err) => {
       if (err) {
         reject(err);
       } else {
@@ -33,6 +44,10 @@ export async function publishMqttCommand(command: MqttCommand): Promise<void> {
       }
     });
   });
+}
+
+export async function publishPhaseCommand(action: 'start' | 'stop'): Promise<void> {
+  await publishMqttCommand(action);
 }
 
 export interface MlRecipeCommandPayload {
@@ -60,7 +75,7 @@ export async function publishMlRecipeCommand(recipe: MlRecipeCommandPayload): Pr
     regenTempC: safeRecipe.regenTempC,
   });
   await new Promise<void>((resolve, reject) => {
-    activeClient?.publish(topic, payload, { qos: 0 }, (err) => {
+    activeClient?.publish(topic, payload, { qos: 0, retain: false }, (err) => {
       if (err) {
         reject(err);
       } else {
@@ -74,10 +89,23 @@ function createUniqueClientId(): string {
   return `aeris-web-${Math.random().toString(16).slice(2, 10)}`;
 }
 
+function extractTopicSub(deviceId: string, topic: string): string | null {
+  const primaryPrefix = `aeris/${deviceId}/`;
+  if (topic.startsWith(primaryPrefix)) {
+    return topic.slice(primaryPrefix.length);
+  }
+  if (deviceId === DEFAULT_DEVICE_ID) {
+    const legacyPrefix = 'aeris/B5ED20/';
+    if (topic.startsWith(legacyPrefix)) {
+      return topic.slice(legacyPrefix.length);
+    }
+  }
+  return null;
+}
+
 function mapTopicToNode(deviceId: string, topic: string): NodeKey | null {
-  const prefix = `aeris/${deviceId}/`;
-  if (!topic.startsWith(prefix)) return null;
-  const sub = topic.slice(prefix.length);
+  const sub = extractTopicSub(deviceId, topic);
+  if (!sub) return null;
 
   switch (sub) {
     case 'status':
@@ -138,16 +166,16 @@ export const mqttSource: DataSourceAdapter = {
         username,
         password,
         protocolVersion: 4,
-        keepalive: 30,
+        keepalive: 20,
         clean: true,
-        reconnectPeriod: 3000,
+        reconnectPeriod: 2000,
         resubscribe: false,
         connectTimeout: 10_000,
       });
       activeClient = client;
       activeDeviceId = deviceId;
 
-      client.on('connect', () => {
+      const subscribeDeviceTopics = () => {
         if (isAborted() || !client) return;
         const s = useLiveStore.getState();
         s.setMqttClientConnected(true);
@@ -158,11 +186,18 @@ export const mqttSource: DataSourceAdapter = {
             useLiveStore.getState().setListenerError(`Subscribe gagal: ${err.message}`);
           }
         });
-      });
+        if (deviceId === DEFAULT_DEVICE_ID) {
+          client.subscribe('aeris/B5ED20/#', { qos: 0 }, () => undefined);
+        }
+      };
+
+      client.on('connect', subscribeDeviceTopics);
+      client.on('reconnect', subscribeDeviceTopics);
 
       client.on('message', (topic, payloadBuf, packet) => {
         if (isAborted()) return;
-        if (topic === `aeris/${deviceId}/telemetry/backfill`) {
+        const subTopic = extractTopicSub(deviceId, topic);
+        if (subTopic === 'telemetry/backfill') {
           if (packet.retain) return;
           try {
             const parsed: unknown = JSON.parse(payloadBuf.toString('utf8'));

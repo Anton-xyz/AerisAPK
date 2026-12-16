@@ -278,6 +278,20 @@
     animation: aeris-live-breath 2.4s ease-in-out infinite;
   }
 
+  @keyframes aeris-bubble-float {
+    0%,
+    100% {
+      transform: translateY(0px);
+    }
+    50% {
+      transform: translateY(-3px);
+    }
+  }
+
+  .animate-aeris-bubble-float {
+    animation: aeris-bubble-float 4s ease-in-out infinite;
+  }
+
   .uplot {
     font-family: var(--font-family);
     color: var(--text-mid);

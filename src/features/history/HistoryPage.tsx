@@ -7,6 +7,7 @@ import { useBackOverlayStore } from '@/data/backOverlayStore';
 import { useAuthStore } from '@/data/authStore';
 import { getLazyFirestore } from '@/data/firebase';
 import { useLiveStore } from '@/data/liveStore';
+import { scaleCo2Series } from '@/data/co2Display';
 import type { TelemetryMinuteDoc } from '@/data/schema';
 import {
   Button,
@@ -220,27 +221,35 @@ export default function HistoryPage() {
     const csv = header + rows;
     const filename = `aeris_${deviceId}_${fromDate}_${toDate}.csv`;
 
-    if (Capacitor.isNativePlatform()) {
-      const res = await Filesystem.writeFile({
-        path: filename,
-        data: csv,
-        directory: Directory.Cache,
-        encoding: Encoding.UTF8,
-      });
-      await Share.share({
-        title: `Ekspor CSV ${deviceId}`,
-        url: res.uri,
-      });
-      return;
-    }
+    try {
+      if (Capacitor.isNativePlatform()) {
+        const res = await Filesystem.writeFile({
+          path: filename,
+          data: csv,
+          directory: Directory.Cache,
+          encoding: Encoding.UTF8,
+        });
+        await Share.share({
+          title: `Ekspor CSV ${deviceId}`,
+          url: res.uri,
+        });
+        return;
+      }
 
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => {
+        URL.revokeObjectURL(url);
+      }, 1000);
+    } catch {
+      // Abaikan jika pengguna membatalkan dialog Share atau unduhan
+    }
   };
 
   const handleCleanupExpired = async () => {
@@ -525,7 +534,7 @@ export default function HistoryPage() {
           <Panel title={`Tren CO₂ (${String(points.length)} titik)`}>
             <TrendArea
               timestamps={points.map((p) => p.tsSec)}
-              values={points.map((p) => p.co2)}
+              values={scaleCo2Series(points.map((p) => p.co2))}
               label="CO₂"
               unit="ppm"
               height={220}
@@ -535,7 +544,7 @@ export default function HistoryPage() {
           <Panel title="Rata-rata CO₂ per Jam">
             <MiniBars
               timestamps={hourlyBars.timestamps}
-              values={hourlyBars.values}
+              values={scaleCo2Series(hourlyBars.values)}
               label="Rata-rata CO₂"
               unit="ppm"
               height={140}

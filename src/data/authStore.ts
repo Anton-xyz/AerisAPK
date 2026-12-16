@@ -6,6 +6,7 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   setPersistence,
+  signInWithCredential,
   signInWithPopup,
   signInWithRedirect,
   signOut as firebaseSignOut,
@@ -67,8 +68,18 @@ function mapAuthError(err: unknown): string {
       return 'Akun Google ini dinonaktifkan pada proyek Firebase.';
     case 'auth/network-request-failed':
       return 'Koneksi jaringan gagal saat menghubungi layanan Google/Firebase.';
-    default:
-      return err instanceof Error ? err.message : 'Gagal masuk dengan akun Google.';
+    case 'auth/web-storage-unsupported':
+      return 'Penyimpanan lokal browser tidak didukung atau diblokir. Aktifkan cookie/storage untuk masuk.';
+    default: {
+      const msg = err instanceof Error ? err.message : '';
+      if (/cancel|12501/i.test(msg)) {
+        return 'Login dibatalkan sebelum selesai.';
+      }
+      if (/10:|developer_error/i.test(msg)) {
+        return 'Konfigurasi SHA-1 atau Google Sign-In di Firebase Console belum cocok dengan aplikasi ini.';
+      }
+      return msg || 'Gagal masuk dengan akun Google.';
+    }
   }
 }
 
@@ -94,7 +105,15 @@ export const useAuthStore = create<AuthState>((set) => ({
     try {
       if (Capacitor.isNativePlatform()) {
         await setPersistence(auth, browserLocalPersistence);
-        await signInWithRedirect(auth, provider);
+        const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
+        const result = await FirebaseAuthentication.signInWithGoogle();
+        const idToken = result.credential?.idToken;
+        if (!idToken) {
+          throw new Error('Token Google tidak diterima dari perangkat Android.');
+        }
+        const credential = GoogleAuthProvider.credential(idToken);
+        await signInWithCredential(auth, credential);
+        set({ submitting: false });
         return;
       }
 
@@ -121,6 +140,10 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   signOut: async () => {
     const auth = firebaseServices.auth;
+    if (Capacitor.isNativePlatform()) {
+      const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
+      await FirebaseAuthentication.signOut().catch(() => undefined);
+    }
     if (!auth) return;
     await firebaseSignOut(auth);
   },
@@ -133,6 +156,16 @@ export const useAuthStore = create<AuthState>((set) => ({
 if (firebaseServices.auth) {
   const auth = firebaseServices.auth;
 
+  const authSafetyTimer =
+    typeof window !== 'undefined'
+      ? window.setTimeout(() => {
+          const cur = useAuthStore.getState();
+          if (cur.authLoading) {
+            useAuthStore.setState({ authLoading: false, initialized: true });
+          }
+        }, 1500)
+      : null;
+
   void getRedirectResult(auth).catch((err: unknown) => {
     useAuthStore.setState({
       submitting: false,
@@ -141,6 +174,9 @@ if (firebaseServices.auth) {
   });
 
   onAuthStateChanged(auth, (firebaseUser) => {
+    if (authSafetyTimer !== null) {
+      window.clearTimeout(authSafetyTimer);
+    }
     useDeviceStore.getState().bindUserDevices(firebaseUser ? firebaseUser.uid : null);
     useAuthStore.setState({
       user: toUserProfile(firebaseUser),

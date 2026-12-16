@@ -14,7 +14,7 @@ export function Button({
   children,
   ...rest
 }: ButtonProps) {
-  const sizeClass = size === 'sm' ? 'min-h-[36px] px-3.5 py-1.5 text-12' : 'min-h-[40px] px-4 py-2 text-12';
+  const sizeClass = size === 'sm' ? 'min-h-[40px] px-3.5 py-1.5 text-12' : 'min-h-[40px] px-4 py-2 text-12';
   const variantClass =
     variant === 'primary'
       ? 'btn-violet-gradient text-[#FFFFFF] font-semibold hover:brightness-110 active:brightness-95'

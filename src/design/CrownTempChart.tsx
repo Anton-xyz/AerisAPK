@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { COLORS } from '@/design/tokens';
 
 export interface CrownTempChartProps {
@@ -25,7 +25,8 @@ function buildSmoothPath(
   baselineY: number,
 ): { line: string; area: string } {
   if (points.length === 0) return { line: '', area: '' };
-  const first = points[0]!;
+  const first = points[0];
+  if (!first) return { line: '', area: '' };
   if (points.length === 1) {
     return {
       line: `M ${first.x.toFixed(1)} ${first.y.toFixed(1)}`,
@@ -37,10 +38,11 @@ function buildSmoothPath(
   const tension = 0.25;
 
   for (let i = 0; i < points.length - 1; i++) {
-    const p0 = points[Math.max(0, i - 1)]!;
-    const p1 = points[i]!;
-    const p2 = points[i + 1]!;
-    const p3 = points[Math.min(points.length - 1, i + 2)]!;
+    const p0 = points[Math.max(0, i - 1)];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[Math.min(points.length - 1, i + 2)];
+    if (!p0 || !p1 || !p2 || !p3) continue;
 
     const cp1x = p1.x + (p2.x - p0.x) * tension;
     const cp1y = p1.y + (p2.y - p0.y) * tension;
@@ -50,7 +52,8 @@ function buildSmoothPath(
     line += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
   }
 
-  const last = points[points.length - 1]!;
+  const last = points[points.length - 1];
+  if (!last) return { line, area: '' };
   const area = `${line} L ${last.x.toFixed(1)} ${baselineY.toFixed(1)} L ${first.x.toFixed(1)} ${baselineY.toFixed(1)} Z`;
 
   return { line, area };
@@ -61,11 +64,13 @@ function pickSpacedMilestones(points: ChartPoint[], minPxGap = 62): number[] {
   if (points.length === 1) return [0];
 
   const chosen: number[] = [points.length - 1];
-  let lastX = points[points.length - 1]!.x;
+  const lastPt = points[points.length - 1];
+  if (!lastPt) return [];
+  let lastX = lastPt.x;
 
   for (let i = points.length - 2; i >= 0; i--) {
-    const pt = points[i]!;
-    if (lastX - pt.x >= minPxGap) {
+    const pt = points[i];
+    if (pt && lastX - pt.x >= minPxGap) {
       chosen.push(i);
       lastX = pt.x;
     }
@@ -85,7 +90,7 @@ function formatTimeShort(tsSec: number): string {
   });
 }
 
-export function CrownTempChart({
+export const CrownTempChart = memo(function CrownTempChart({
   timestamps,
   values,
   height = 230,
@@ -185,7 +190,9 @@ export function CrownTempChart({
     let bestIdx = 0;
     let bestDist = Infinity;
     for (let i = 0; i < points.length; i++) {
-      const dist = Math.abs(points[i]!.x - relX);
+      const pt = points[i];
+      if (!pt) continue;
+      const dist = Math.abs(pt.x - relX);
       if (dist < bestDist) {
         bestDist = dist;
         bestIdx = i;
@@ -337,16 +344,19 @@ export function CrownTempChart({
               );
             })}
 
-            {activeIndex !== null && points[activeIndex] ? (
-              <circle
-                cx={points[activeIndex]!.x}
-                cy={points[activeIndex]!.y}
-                r="5"
-                fill={COLORS.info}
-                stroke={COLORS.onSurface}
-                strokeWidth="1.5"
-              />
-            ) : null}
+            {(() => {
+              const activePt = activeIndex !== null ? points[activeIndex] : undefined;
+              return activePt ? (
+                <circle
+                  cx={activePt.x}
+                  cy={activePt.y}
+                  r="5"
+                  fill={COLORS.info}
+                  stroke={COLORS.onSurface}
+                  strokeWidth="1.5"
+                />
+              ) : null;
+            })()}
 
             <text
               x={PAD_LEFT}
@@ -356,23 +366,26 @@ export function CrownTempChart({
               fontSize="10"
               style={{ fontVariantNumeric: 'tabular-nums' }}
             >
-              {formatTimeShort(points[0]!.ts)}
+              {points[0] ? formatTimeShort(points[0].ts) : ''}
             </text>
-            {points.length > 1 ? (
-              <text
-                x={width - PAD_RIGHT}
-                y={svgH - 5}
-                textAnchor="end"
-                fill={COLORS.onSurfaceMuted}
-                fontSize="10"
-                style={{ fontVariantNumeric: 'tabular-nums' }}
-              >
-                {formatTimeShort(points[points.length - 1]!.ts)}
-              </text>
-            ) : null}
+            {(() => {
+              const lastPt = points.length > 1 ? points[points.length - 1] : undefined;
+              return lastPt ? (
+                <text
+                  x={width - PAD_RIGHT}
+                  y={svgH - 5}
+                  textAnchor="end"
+                  fill={COLORS.onSurfaceMuted}
+                  fontSize="10"
+                  style={{ fontVariantNumeric: 'tabular-nums' }}
+                >
+                  {formatTimeShort(lastPt.ts)}
+                </text>
+              ) : null;
+            })()}
           </svg>
         </>
       )}
     </div>
   );
-}
+});

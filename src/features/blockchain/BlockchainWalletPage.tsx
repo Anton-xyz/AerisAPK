@@ -1,43 +1,23 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, RotateCcw } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+import { ArrowLeft, Download, RotateCcw, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useAuthStore } from '@/data/authStore';
-import { getLazyFirestore } from '@/data/firebase';
 import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
+import { formatCo2Pp } from '@/data/co2Display';
 import { useLiveStore } from '@/data/liveStore';
 import { Button, EmptyState, Panel, ScrollReveal, StaggerItem, StatusPill } from '@/design';
+import {
+  AUTO_RECORD_INTERVAL_MS,
+  estimateGramsFromPpm,
+  gramsToAct,
+  safeNumber,
+  useCarbonBlockchainStore,
+  verifyBlockchainIntegrity,
+  type BlockchainIntegrityResult,
+} from '@/features/blockchain/useCarbonBlockchainStore';
 import { AddDevicePrompt } from '@/features/devices/AddDevicePrompt';
-
-export interface BlockchainBlock {
-  blockNumber: number;
-  ts: string;
-  co2Ppm: number;
-  tempC: number | null;
-  gramsCo2: number;
-  actEarned: number;
-}
-
-interface StoredBlockchainState {
-  blocks: BlockchainBlock[];
-  lastProcessedTs: string | null;
-}
-
-const STORAGE_PREFIX = 'aeris-carbon-blockchain-v2:';
-const MAX_BLOCKS = 50;
-const AUTO_RECORD_INTERVAL_MS = 60_000;
-
-function safeNumber(value: number, fallback = 0): number {
-  return Number.isFinite(value) ? value : fallback;
-}
-
-function estimateGramsFromPpm(co2Ppm: number): number {
-  const safePpm = Math.max(0, Math.min(safeNumber(co2Ppm, 0), 5000));
-  return Number(((safePpm / 400) * 1.42).toFixed(2));
-}
-
-function gramsToAct(grams: number): number {
-  return Number((safeNumber(grams, 0) / 1000).toFixed(4));
-}
 
 function formatTime(iso: string): string {
   const d = new Date(iso);
@@ -45,155 +25,24 @@ function formatTime(iso: string): string {
   return d.toLocaleTimeString('id-ID', { hour12: false });
 }
 
-function buildStorageKey(uid: string | null, deviceId: string): string {
-  return `${STORAGE_PREFIX}${uid || 'guest'}:${deviceId}`;
-}
-
-function sanitizeBlocks(raw: unknown): BlockchainBlock[] {
-  if (!Array.isArray(raw)) return [];
-  return (raw as Partial<BlockchainBlock>[])
-    .filter(
-      (b) =>
-        typeof b.blockNumber === 'number' &&
-        typeof b.ts === 'string' &&
-        typeof b.co2Ppm === 'number' &&
-        Number.isFinite(b.co2Ppm) &&
-        b.co2Ppm > 0,
-    )
-    .slice(0, MAX_BLOCKS)
-    .map((b) => ({
-      blockNumber: b.blockNumber as number,
-      ts: b.ts as string,
-      co2Ppm: b.co2Ppm as number,
-      tempC: typeof b.tempC === 'number' && Number.isFinite(b.tempC) ? b.tempC : null,
-      gramsCo2:
-        typeof b.gramsCo2 === 'number' && Number.isFinite(b.gramsCo2)
-          ? b.gramsCo2
-          : estimateGramsFromPpm(b.co2Ppm as number),
-      actEarned:
-        typeof b.actEarned === 'number' && Number.isFinite(b.actEarned)
-          ? b.actEarned
-          : gramsToAct(estimateGramsFromPpm(b.co2Ppm as number)),
-    }));
-}
-
-function saveLocalState(uid: string | null, deviceId: string, state: StoredBlockchainState): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(buildStorageKey(uid, deviceId), JSON.stringify(state));
-  } catch {
-    // Abaikan jika storage penuh atau diblokir mode privat
-  }
-}
-
-function loadLocalState(uid: string | null, deviceId: string): StoredBlockchainState {
-  const empty: StoredBlockchainState = { blocks: [], lastProcessedTs: null };
-  if (typeof window === 'undefined') return empty;
-  try {
-    const raw = window.localStorage.getItem(buildStorageKey(uid, deviceId));
-    if (!raw) return empty;
-    const parsed = JSON.parse(raw) as Partial<StoredBlockchainState>;
-    return {
-      blocks: sanitizeBlocks(parsed.blocks),
-      lastProcessedTs: typeof parsed.lastProcessedTs === 'string' ? parsed.lastProcessedTs : null,
-    };
-  } catch {
-    return empty;
-  }
-}
-
-async function syncBlockchainToFirestore(
-  uid: string,
-  deviceId: string,
-  state: StoredBlockchainState,
-): Promise<void> {
-  try {
-    const db = await getLazyFirestore();
-    if (!db) return;
-    const { doc, setDoc } = await import('firebase/firestore');
-    await setDoc(
-      doc(db, 'users', uid, 'blockchain', deviceId),
-      {
-        blocks: state.blocks.slice(0, MAX_BLOCKS),
-        lastProcessedTs: state.lastProcessedTs,
-        updatedAt: new Date().toISOString(),
-      },
-      { merge: true },
-    );
-  } catch {
-    // Non-blocking fallback ke localStorage saat offline
-  }
-}
-
 export function BlockchainWalletPage() {
   const nowMs = useNowMs();
-  const uid = useAuthStore((s) => s.user?.uid ?? null);
   const deviceId = useLiveStore((s) => s.deviceId);
   const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
   const mqttClientConnected = useLiveStore((s) => s.mqttClientConnected);
   const deviceOnline = useLiveStore((s) => s.deviceOnline);
   const lastUpdate = useLiveStore((s) => s.lastUpdate);
   const env = useLiveStore((s) => s.environment);
-  const cell01 = useLiveStore((s) => s.cell_01);
 
-  const [stored, setStored] = useState<StoredBlockchainState>(() => loadLocalState(uid, deviceId));
+  const blocks = useCarbonBlockchainStore((s) => s.blocks);
+  const resetHistory = useCarbonBlockchainStore((s) => s.resetHistory);
   const [expandedBlock, setExpandedBlock] = useState<number | null>(null);
+  const [exporting, setExporting] = useState(false);
 
-  // Sinkronkan riwayat blok per uid + deviceId dari cache lokal dan Cloud Firestore
-  useEffect(() => {
-    const localInitial = loadLocalState(uid, deviceId);
-    setStored(localInitial);
-    setExpandedBlock(null);
-
-    if (!uid || !deviceIdConfirmed) return;
-
-    const controller = new AbortController();
-    const isAborted = (): boolean => controller.signal.aborted;
-    let unsubscribe: (() => void) | null = null;
-
-    void (async () => {
-      try {
-        const db = await getLazyFirestore();
-        if (!db || isAborted()) return;
-        const { doc, onSnapshot } = await import('firebase/firestore');
-        if (isAborted()) return;
-
-        const docRef = doc(db, 'users', uid, 'blockchain', deviceId);
-        const unsub = onSnapshot(
-          docRef,
-          (snap) => {
-            if (isAborted() || !snap.exists()) return;
-            const data = snap.data() as {
-              blocks?: unknown;
-              lastProcessedTs?: unknown;
-            };
-            const cloudState: StoredBlockchainState = {
-              blocks: sanitizeBlocks(data.blocks),
-              lastProcessedTs:
-                typeof data.lastProcessedTs === 'string' ? data.lastProcessedTs : null,
-            };
-            saveLocalState(uid, deviceId, cloudState);
-            setStored(cloudState);
-          },
-          () => {
-            // Abaikan error listener Firestore agar cache lokal tetap aktif
-          },
-        );
-        if (isAborted()) {
-          unsub();
-          return;
-        }
-        unsubscribe = unsub;
-      } catch {
-        // Fallback aman ke localStorage
-      }
-    })();
-
-    return () => {
-      controller.abort();
-      unsubscribe?.();
-    };
-  }, [uid, deviceId, deviceIdConfirmed]);
+  const integrity = useMemo<BlockchainIntegrityResult>(
+    () => verifyBlockchainIntegrity(deviceId, blocks),
+    [deviceId, blocks],
+  );
 
   const devStatus = evaluateDeviceStatus({
     connectionOnline: deviceOnline,
@@ -206,71 +55,16 @@ export function BlockchainWalletPage() {
   const rawCo2 = env.data?.co2_ppm ?? null;
   const co2Ppm = rawCo2 !== null && Number.isFinite(rawCo2) && rawCo2 > 0 ? rawCo2 : null;
   const co2Valid = Boolean(env.data?.co2_valid && co2Ppm !== null && !env.invalid);
-  const rawTemp = cell01.data?.temperature_c ?? env.data?.temperature_c ?? null;
-  const snapTemp = rawTemp !== null && Number.isFinite(rawTemp) ? rawTemp : null;
   const packetTs = env.data?.ts ?? null;
 
-  // Tambah blok hanya saat perangkat terhubung, sensor CO2 valid (> 0), dan paket ts benar-benar baru
-  useEffect(() => {
-    if (!isSynced || !co2Valid || co2Ppm === null || !packetTs) return;
-    if (stored.lastProcessedTs === packetTs) return;
-
-    const packetMs = Date.parse(packetTs);
-    if (Number.isNaN(packetMs)) return;
-
-    const newest = stored.blocks[0];
-    if (newest) {
-      const newestMs = Date.parse(newest.ts);
-      if (!Number.isNaN(newestMs) && packetMs - newestMs < AUTO_RECORD_INTERVAL_MS) {
-        return;
-      }
-    }
-
-    const grams = estimateGramsFromPpm(co2Ppm);
-    const act = gramsToAct(grams);
-
-    setStored((prev) => {
-      if (prev.lastProcessedTs === packetTs) return prev;
-      const top = prev.blocks[0];
-      const nextNum = top ? top.blockNumber + 1 : 1;
-      const entry: BlockchainBlock = {
-        blockNumber: nextNum,
-        ts: packetTs,
-        co2Ppm,
-        tempC: snapTemp,
-        gramsCo2: grams,
-        actEarned: act,
-      };
-      const nextState: StoredBlockchainState = {
-        blocks: [entry, ...prev.blocks].slice(0, MAX_BLOCKS),
-        lastProcessedTs: packetTs,
-      };
-      saveLocalState(uid, deviceId, nextState);
-      if (uid) {
-        void syncBlockchainToFirestore(uid, deviceId, nextState);
-      }
-      return nextState;
-    });
-  }, [
-    isSynced,
-    co2Valid,
-    co2Ppm,
-    snapTemp,
-    packetTs,
-    uid,
-    deviceId,
-    stored.blocks,
-    stored.lastProcessedTs,
-  ]);
-
   const totals = useMemo(() => {
-    const grams = stored.blocks.reduce((acc, b) => acc + safeNumber(b.gramsCo2, 0), 0);
-    const act = stored.blocks.reduce((acc, b) => acc + safeNumber(b.actEarned, 0), 0);
+    const grams = blocks.reduce((acc, b) => acc + safeNumber(b.gramsCo2, 0), 0);
+    const act = blocks.reduce((acc, b) => acc + safeNumber(b.actEarned, 0), 0);
     return {
       grams: Number(grams.toFixed(2)),
       act: Number(act.toFixed(4)),
     };
-  }, [stored.blocks]);
+  }, [blocks]);
 
   const liveRateAct = useMemo(() => {
     if (co2Ppm === null) return 0;
@@ -279,26 +73,69 @@ export function BlockchainWalletPage() {
 
   const cycleProgress = useMemo(() => {
     if (!isSynced || !co2Valid) return { pct: 0, remainingSec: 60 };
-    const newest = stored.blocks[0];
+    const newest = blocks[0];
     if (!newest) return { pct: 100, remainingSec: 0 };
     const newestMs = Date.parse(newest.ts);
     const elapsed = Number.isNaN(newestMs) ? 0 : Math.max(0, nowMs - newestMs);
     const pct = Math.min(100, Math.max(4, Math.round((elapsed / AUTO_RECORD_INTERVAL_MS) * 100)));
     const remainingSec = Math.max(0, Math.ceil((AUTO_RECORD_INTERVAL_MS - elapsed) / 1000));
     return { pct, remainingSec };
-  }, [isSynced, co2Valid, stored.blocks, nowMs]);
+  }, [isSynced, co2Valid, blocks, nowMs]);
 
   const handleResetHistory = () => {
-    const cleared: StoredBlockchainState = {
-      blocks: [],
-      lastProcessedTs: packetTs,
-    };
-    saveLocalState(uid, deviceId, cleared);
-    if (uid) {
-      void syncBlockchainToFirestore(uid, deviceId, cleared);
-    }
-    setStored(cleared);
+    resetHistory(packetTs);
     setExpandedBlock(null);
+  };
+
+  const handleExportAuditJson = async () => {
+    if (exporting || blocks.length === 0) return;
+    setExporting(true);
+    try {
+      const verified = verifyBlockchainIntegrity(deviceId, blocks);
+      const payload = JSON.stringify(
+        {
+          deviceId,
+          exportedAt: new Date().toISOString(),
+          chainIntegrity: {
+            isValid: verified.isValid,
+            verifiedCount: verified.verifiedCount,
+            corruptedBlockNumber: verified.corruptedBlockNumber,
+            reason: verified.reason,
+          },
+          totalGramsCo2: totals.grams,
+          totalAct: totals.act,
+          blocks,
+        },
+        null,
+        2,
+      );
+      const fileName = `aeris-carbon-audit-${deviceId || 'device'}-${new Date().toISOString().slice(0, 10)}.json`;
+      if (Capacitor.isNativePlatform()) {
+        const written = await Filesystem.writeFile({
+          path: fileName,
+          data: payload,
+          directory: Directory.Cache,
+        });
+        await Share.share({
+          title: 'Ekspor Audit Carbon Blockchain AERIS',
+          url: written.uri,
+        });
+      } else {
+        const blob = new Blob([payload], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.setTimeout(() => {
+          URL.revokeObjectURL(url);
+        }, 1000);
+      }
+    } finally {
+      setExporting(false);
+    }
   };
 
   if (!deviceIdConfirmed) {
@@ -348,7 +185,7 @@ export function BlockchainWalletPage() {
           <Panel title="Sensor CO₂ Live" className="h-full">
             <div className="flex flex-col gap-1">
               <span className="text-20 font-semibold text-on-surface tabular-nums">
-                {co2Ppm !== null ? `${String(co2Ppm)} ppm` : '—'}
+                {formatCo2Pp(co2Ppm)}
               </span>
               <span className="text-11 text-info tabular-nums">
                 Tercatat {totals.grams.toFixed(2)} g CO₂
@@ -361,7 +198,7 @@ export function BlockchainWalletPage() {
           <Panel title="Blok Tercatat" className="h-full">
             <div className="flex flex-col gap-2">
               <span className="text-20 font-semibold text-on-surface tabular-nums">
-                {String(stored.blocks.length)} Blok
+                {String(blocks.length)} Blok
               </span>
               <div className="flex flex-col gap-1">
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-bg border border-outline-nav">
@@ -386,27 +223,63 @@ export function BlockchainWalletPage() {
         <Panel
           title="Riwayat Pencatatan"
           rightSlot={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {blocks.length > 0 ? (
+                <StatusPill
+                  status={integrity.isValid ? 'ok' : 'fault'}
+                  label={
+                    integrity.isValid
+                      ? `Hash Valid (${String(integrity.verifiedCount)})`
+                      : `Anomali #${String(integrity.corruptedBlockNumber ?? '?')}`
+                  }
+                />
+              ) : null}
               <span className="text-11 text-on-surface-muted tabular-nums">
-                {String(stored.blocks.length)} Blok
+                {String(blocks.length)} Blok
               </span>
-              {stored.blocks.length > 0 ? (
-                <Button variant="secondary" size="sm" onClick={handleResetHistory}>
-                  <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                  <span>Reset Riwayat</span>
-                </Button>
+              {blocks.length > 0 ? (
+                <>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={exporting}
+                    onClick={() => {
+                      void handleExportAuditJson();
+                    }}
+                  >
+                    <Download className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                    <span>{exporting ? 'Menyiapkan...' : 'Ekspor JSON'}</span>
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={handleResetHistory}>
+                    <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Reset Riwayat</span>
+                  </Button>
+                </>
               ) : null}
             </div>
           }
         >
-          {stored.blocks.length === 0 ? (
+          {blocks.length > 0 ? (
+            <div className="mb-2.5 flex items-center gap-1.5 text-11 text-on-surface-muted">
+              <ShieldCheck
+                className={`h-3.5 w-3.5 shrink-0 ${integrity.isValid ? 'text-success' : 'text-error'}`}
+                aria-hidden="true"
+              />
+              <span>
+                {integrity.isValid
+                  ? `Rantai hash SHA-256 terverifikasi (${String(integrity.verifiedCount)} blok · 1.000 g CO₂ = 1,0000 ACT).`
+                  : `Peringatan integritas pada blok #${String(integrity.corruptedBlockNumber ?? '?')}: ${integrity.reason ?? 'Hash tidak cocok'}`}
+              </span>
+            </div>
+          ) : null}
+          {blocks.length === 0 ? (
             <EmptyState
               title="Belum ada pencatatan"
               description="Belum ada pencatatan. Nilai blockchain akan bertambah otomatis saat sensor CO₂ aktif mengirim data."
             />
           ) : (
             <div className="divide-y divide-[#1E202B]">
-              {stored.blocks.map((block) => {
+              {blocks.map((block) => {
                 const isExpanded = expandedBlock === block.blockNumber;
 
                 return (
@@ -426,7 +299,7 @@ export function BlockchainWalletPage() {
                           #{String(block.blockNumber)}
                         </span>
                         <span className="text-nav-active-label">{formatTime(block.ts)}</span>
-                        <span className="text-on-surface">{String(block.co2Ppm)} ppm</span>
+                        <span className="text-on-surface">{formatCo2Pp(block.co2Ppm)}</span>
                       </div>
 
                       <div className="flex items-center gap-3 tabular-nums shrink-0">
@@ -440,9 +313,8 @@ export function BlockchainWalletPage() {
                     </button>
 
                     <div
-                      className={`grid transition-[grid-template-rows,opacity] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                        isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
-                      }`}
+                      className={`grid transition-[grid-template-rows,opacity] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                        }`}
                       aria-hidden={!isExpanded}
                     >
                       <div className="overflow-hidden">
@@ -462,7 +334,7 @@ export function BlockchainWalletPage() {
                           <div className="flex items-center justify-between gap-2 py-2">
                             <span className="text-on-surface-muted">CO₂</span>
                             <span className="text-on-surface tabular-nums">
-                              {String(block.co2Ppm)} ppm ({block.gramsCo2.toFixed(2)} g)
+                              {formatCo2Pp(block.co2Ppm)} ({block.gramsCo2.toFixed(2)} g)
                             </span>
                           </div>
                           <div className="flex items-center justify-between gap-2 pt-2">

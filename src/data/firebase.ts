@@ -70,3 +70,14 @@ export async function getLazyFirestore(): Promise<Firestore | null> {
   firestoreInstance = getFirestore(firebaseServices.app);
   return firestoreInstance;
 }
+
+export async function ensureFirestoreNetworkEnabled(): Promise<void> {
+  try {
+    const db = await getLazyFirestore();
+    if (!db) return;
+    const { enableNetwork } = await import('firebase/firestore');
+    await enableNetwork(db);
+  } catch {
+    // Non-blocking: Firestore akan otomatis mencoba ulang saat jaringan siap
+  }
+}

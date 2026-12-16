@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ExternalLink, History, Link2, LogOut, User as UserIcon } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { ExternalLink, History, Link2, LogIn, LogOut, User as UserIcon } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '@/data/authStore';
 import { formatDeviceIdValidationError, validateDeviceId } from '@/data/deviceIdValidation';
 import { useDeviceStore } from '@/data/deviceStore';
@@ -9,6 +9,7 @@ import { useLiveStore } from '@/data/liveStore';
 import { publishMqttCommand } from '@/data/sources/mqtt';
 import { Button, Panel, ScrollReveal, StatusPill } from '@/design';
 import { FRESHNESS_THRESHOLDS_MS } from '@/design/tokens';
+import { LoginRequiredModal } from '@/features/auth/LoginRequiredModal';
 import { BackfillSettingsCard } from '@/features/backfill/BackfillStatus';
 import { WifiNetworkCard } from '@/features/settings/WifiNetworkCard';
 import { didDeviceReconnect } from '@/features/settings/wifiProvisioning';
@@ -74,11 +75,27 @@ export function SettingsPage() {
     }
   };
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const deviceIdInputRef = useRef<HTMLInputElement | null>(null);
   const [draftId, setDraftId] = useState(deviceIdConfirmed ? deviceId : '');
   const [deviceError, setDeviceError] = useState<string | null>(null);
+  const [loginPromptOpen, setLoginPromptOpen] = useState(false);
+
+  useEffect(() => {
+    if (user && searchParams.get('focusDeviceId') === 'true') {
+      deviceIdInputRef.current?.focus();
+      const next = new URLSearchParams(searchParams);
+      next.delete('focusDeviceId');
+      setSearchParams(next, { replace: true });
+    }
+  }, [user, searchParams, setSearchParams]);
 
   const handleSaveDeviceId = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (!user) {
+      setLoginPromptOpen(true);
+      return;
+    }
     const cleaned = draftId.trim().toUpperCase();
     if (!cleaned) {
       setDeviceError('ID perangkat wajib diisi.');
@@ -134,13 +151,25 @@ export function SettingsPage() {
             <label className="flex-1 min-w-0 flex flex-col gap-1">
               <span className="text-11 text-on-surface-muted">ID Perangkat</span>
               <input
+                ref={deviceIdInputRef}
                 type="text"
                 autoCapitalize="characters"
                 autoCorrect="off"
                 spellCheck={false}
+                readOnly={!user}
                 placeholder="AERIS-XXXX-XXXX"
                 value={draftId}
+                onFocus={(e) => {
+                  if (!user) {
+                    e.currentTarget.blur();
+                    setLoginPromptOpen(true);
+                  }
+                }}
                 onChange={(e) => {
+                  if (!user) {
+                    setLoginPromptOpen(true);
+                    return;
+                  }
                   if (deviceError) setDeviceError(null);
                   setDraftId(e.target.value);
                 }}
@@ -242,7 +271,24 @@ export function SettingsPage() {
             </Button>
           </div>
         </Panel>
-      ) : null}
+      ) : (
+        <Panel title="Akun Google">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-col min-w-0">
+              <span className="text-13 font-medium text-on-surface">Mode Tamu (Belum Masuk)</span>
+              <span className="text-11 text-on-surface-muted">
+                Masuk dengan Google untuk menghubungkan Device ID dan membuka fitur penuh.
+              </span>
+            </div>
+            <Link to="/login?redirect=/settings" className="w-full sm:w-auto">
+              <Button variant="primary" size="sm" className="min-h-[44px] w-full sm:w-auto">
+                <LogIn className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                <span>Masuk dengan Google</span>
+              </Button>
+            </Link>
+          </div>
+        </Panel>
+      )}
 
       {/* Tentang */}
       <Panel title="Informasi Aplikasi">
@@ -262,6 +308,12 @@ export function SettingsPage() {
       </ScrollReveal>
         </div>
       </div>
+      <LoginRequiredModal
+        open={loginPromptOpen}
+        onClose={() => {
+          setLoginPromptOpen(false);
+        }}
+      />
     </div>
   );
 }

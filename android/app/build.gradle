@@ -8,14 +8,15 @@ if (hasKeystore) {
 }
 
 android {
-    namespace "id.aeris.t2monitor"
+    namespace "id.aeris.dashboard"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "id.aeris.t2monitor"
+        applicationId "id.aeris.dashboard"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "1.0"
+        multiDexEnabled true
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

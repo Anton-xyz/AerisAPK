@@ -1,4 +1,4 @@
-package id.aeris.t2monitor;
+package id.aeris.dashboard;
 
 import com.getcapacitor.BridgeActivity;
 

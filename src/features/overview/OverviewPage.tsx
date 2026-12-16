@@ -1,8 +1,10 @@
-import { memo, Suspense, useEffect, useState } from 'react';
+import { lazy, memo, Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Capacitor } from '@capacitor/core';
 import { ScreenOrientation } from '@capacitor/screen-orientation';
 import {
+  BookOpen,
+  Download,
   Layers,
   LoaderCircle,
   Maximize2,
@@ -15,6 +17,7 @@ import {
 import { Link } from 'react-router-dom';
 import { useBackOverlayStore } from '@/data/backOverlayStore';
 import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
+import { formatCo2Pp } from '@/data/co2Display';
 import { useLiveStore } from '@/data/liveStore';
 import { formatDiagnosticError, type Phase } from '@/data/schema';
 import { useThrottledValue } from '@/data/useThrottledValue';
@@ -22,6 +25,9 @@ import { ErrorState, LiveValue, OverlappingAreaChart, Skeleton, StaggerItem } fr
 import { COLORS } from '@/design/tokens';
 import { AddDevicePrompt } from '@/features/devices/AddDevicePrompt';
 import { LazyTowerViewer } from '@/three/LazyTowerViewer';
+import { downloadManualBookPdf } from './manualBookUtils';
+
+const LazyManualBookFlipbook = lazy(() => import('./ManualBookFlipbook'));
 
 const IsolatedTowerViewer = memo(function IsolatedTowerViewer({
   heightClassName,
@@ -53,7 +59,6 @@ export function OverviewPage() {
   const nowMs = useNowMs();
   const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
   const deviceOnline = useLiveStore((s) => s.deviceOnline);
-  const demoMode = useLiveStore((s) => s.demoMode);
   const lastUpdate = useLiveStore((s) => s.lastUpdate);
   const listenerError = useLiveStore((s) => s.listenerError);
   const retryConnection = useLiveStore((s) => s.retryConnection);
@@ -68,6 +73,8 @@ export function OverviewPage() {
   const series = useThrottledValue(rawSeries, 500);
 
   const [fullscreen3D, setFullscreen3D] = useState(false);
+  const [manualBookOpen, setManualBookOpen] = useState(false);
+  const [downloadingManual, setDownloadingManual] = useState(false);
 
   useEffect(() => {
     if (!fullscreen3D) return;
@@ -125,16 +132,21 @@ export function OverviewPage() {
   if (cell02.invalid && cell02.error) warnings.push(`Unit 2: ${cell02.error}`);
   if (pressure.invalid && pressure.error) warnings.push(`Tekanan: ${pressure.error}`);
 
-  const isLoading =
-    !lastUpdate && !env.data && !cell01.data && !cell02.data && !listenerError && !demoMode;
-
   const envTempDisplay =
     env.data?.dht_valid && env.data.temperature_c !== null
       ? `${String(Math.round(env.data.temperature_c))}°C`
       : '—';
 
   const activePhase = system.data?.phase_summary ?? cell01.data?.phase ?? cell02.data?.phase;
-  const phaseDisplay = devStatus.freshness === 'offline' ? '—' : formatPhaseLabel(activePhase);
+  const isIdleMode =
+    devStatus.freshness !== 'offline' &&
+    (activePhase === 'idle' || system.data?.phase_detail === 'idle');
+  const phaseDisplay =
+    devStatus.freshness === 'offline'
+      ? '—'
+      : isIdleMode
+        ? 'IDLE · Standby'
+        : formatPhaseLabel(activePhase);
 
   const statusText =
     devStatus.freshness === 'fresh'
@@ -170,9 +182,7 @@ export function OverviewPage() {
       : null;
 
   const co2Display =
-    env.data?.co2_valid && env.data.co2_ppm !== null && Number.isFinite(env.data.co2_ppm)
-      ? String(Math.round(env.data.co2_ppm))
-      : '—';
+    env.data?.co2_valid ? formatCo2Pp(env.data.co2_ppm) : '—';
 
   const cellSeriesForOverview =
     cell01Valid && !cell02Valid
@@ -192,37 +202,33 @@ export function OverviewPage() {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 lg:gap-4 items-stretch">
       <div className="lg:col-span-7 flex flex-col gap-3.5 min-w-0">
-        {isLoading ? (
-          <Skeleton height={210} />
-        ) : (
-          <StaggerItem index={0}>
-            <section
-              className="aeris-card p-4 min-w-0"
-              aria-label="Grafik suhu udara sekitar dan suhu unit"
-            >
-              <OverlappingAreaChart
-                primary={{
-                  label: 'Suhu Udara',
-                  unit: '°C',
-                  color: COLORS.info,
-                  timestamps: series.envTemp.timestamps,
-                  values: series.envTemp.values,
-                  currentValue: crownTempVal,
-                }}
-                secondary={{
-                  label: cellChartLabel,
-                  unit: '°C',
-                  color: COLORS.brandPurple,
-                  timestamps: cellSeriesForOverview.timestamps,
-                  values: cellSeriesForOverview.values,
-                  currentValue: sorbenTemp,
-                }}
-                height={196}
-                emptyText="Menunggu data suhu udara dan unit secara langsung..."
-              />
-            </section>
-          </StaggerItem>
-        )}
+        <StaggerItem index={0}>
+          <section
+            className="aeris-card p-4 min-w-0"
+            aria-label="Grafik suhu udara sekitar dan suhu unit"
+          >
+            <OverlappingAreaChart
+              primary={{
+                label: 'Suhu Udara',
+                unit: '°C',
+                color: COLORS.info,
+                timestamps: series.envTemp.timestamps,
+                values: series.envTemp.values,
+                currentValue: crownTempVal,
+              }}
+              secondary={{
+                label: cellChartLabel,
+                unit: '°C',
+                color: COLORS.brandPurple,
+                timestamps: cellSeriesForOverview.timestamps,
+                values: cellSeriesForOverview.values,
+                currentValue: sorbenTemp,
+              }}
+              height={196}
+              emptyText="Menunggu data suhu udara dan unit secara langsung..."
+            />
+          </section>
+        </StaggerItem>
 
         {listenerError ? (
           <ErrorState
@@ -234,11 +240,8 @@ export function OverviewPage() {
         ) : null}
 
         {/* Kartu Status */}
-        {isLoading ? (
-          <Skeleton height={116} />
-        ) : (
-          <StaggerItem index={1}>
-            <section className="aeris-card px-3 sm:px-4 py-4 flex flex-col items-center min-w-0">
+        <StaggerItem index={1}>
+          <section className="aeris-card px-3 sm:px-4 py-4 flex flex-col items-center min-w-0">
               <div className="grid w-full grid-cols-3 divide-x divide-outline-nav text-center">
                 <div className="flex flex-col items-center gap-1 px-1.5 sm:px-2 min-w-0">
                   <div className="flex items-center justify-center gap-1 text-on-surface-muted">
@@ -274,6 +277,12 @@ export function OverviewPage() {
               </div>
             </div>
 
+            {isIdleMode ? (
+              <p className="mt-2.5 text-center text-11 text-on-surface-muted">
+                Semua aktuator OFF · Tekan <span className="text-on-surface font-medium">Start</span> di halaman Live untuk mulai 1 siklus penuh.
+              </p>
+            ) : null}
+
             <Link
               to="/live"
               className="mt-2 inline-flex min-h-[36px] items-center justify-center px-3 text-11 font-medium text-link transition-[opacity,transform] duration-150 hover:opacity-80 active:scale-[0.97] focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
@@ -281,22 +290,13 @@ export function OverviewPage() {
               Lihat grafik lengkap
             </Link>
           </section>
-          </StaggerItem>
-        )}
+        </StaggerItem>
       </div>
 
       {/* Metric Column + 3D Viewer */}
       <div className="lg:col-span-5 grid grid-cols-1 md:grid-cols-[200px_1fr] lg:flex lg:flex-col gap-3.5 min-w-0 items-stretch">
         <div className="grid grid-cols-3 md:flex md:flex-col lg:grid lg:grid-cols-3 gap-2 sm:gap-3">
-          {isLoading ? (
-            <>
-              <Skeleton height={80} />
-              <Skeleton height={80} />
-              <Skeleton height={80} />
-            </>
-          ) : (
-            <>
-              <div className="aeris-card min-h-[76px] p-2.5 sm:p-3 flex flex-col items-center justify-center gap-1 text-center min-w-0">
+          <div className="aeris-card min-h-[76px] p-2.5 sm:p-3 flex flex-col items-center justify-center gap-1 text-center min-w-0">
                 <div className="flex items-center justify-center gap-1 text-on-surface-muted">
                   <Layers className="h-3.5 w-3.5 text-info shrink-0" strokeWidth={1.75} aria-hidden="true" />
                   <span className="text-10 sm:text-11 truncate">Unit Aktif</span>
@@ -331,8 +331,6 @@ export function OverviewPage() {
                   {co2Display}
                 </LiveValue>
               </div>
-            </>
-          )}
         </div>
 
         <div className="relative flex-1 min-w-0 w-full min-h-[260px] rounded-[10px] bg-bg border border-outline-nav overflow-hidden">
@@ -365,6 +363,82 @@ export function OverviewPage() {
           </ul>
         </section>
       ) : null}
+
+      <section className="aeris-card lg:col-span-12 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
+        <div className="flex items-start gap-3 min-w-0">
+          <span className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] bg-bg border border-outline-nav text-info shrink-0">
+            <BookOpen className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+          </span>
+          <div className="flex flex-col gap-1 min-w-0">
+            <h2 className="text-15 font-semibold text-on-surface">Manual Book AERIS</h2>
+            <p className="text-12 text-on-surface-muted leading-relaxed">
+              Panduan pengoperasian unit, arti lampu indikator, prosedur keselamatan, dan pemeliharaan AERIS T2 dalam format pembaca interaktif.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setManualBookOpen(true);
+            }}
+            className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-[8px] bg-info hover:opacity-90 px-4 py-2 text-12 font-semibold text-[#06101F] transition-[opacity,transform] duration-150 active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
+          >
+            <BookOpen className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+            <span>Baca Panduan</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={downloadingManual}
+            onClick={() => {
+              if (downloadingManual) return;
+              setDownloadingManual(true);
+              void downloadManualBookPdf().finally(() => {
+                setDownloadingManual(false);
+              });
+            }}
+            className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-[8px] border border-outline-nav bg-bg hover:border-borderHi px-4 py-2 text-12 font-medium text-on-surface transition-[border-color,transform] duration-150 active:scale-[0.98] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
+          >
+            <Download className="h-4 w-4 text-info shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <span>{downloadingManual ? 'Menyiapkan...' : 'Unduh PDF'}</span>
+          </button>
+        </div>
+      </section>
+
+      {manualBookOpen && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Manual Book AERIS"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(7,12,24,0.72)] backdrop-blur-xl backdrop-saturate-150 p-2 sm:p-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                  setManualBookOpen(false);
+                }
+              }}
+            >
+              <Suspense
+                fallback={
+                  <div className="flex flex-col items-center justify-center gap-3 rounded-[26px] bg-[rgba(7,12,24,0.72)] backdrop-blur-xl backdrop-saturate-150 border border-[rgba(255,255,255,0.18)] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.28),0_20px_50px_rgba(0,0,0,0.55)] px-8 py-12 text-[rgba(255,255,255,0.95)]">
+                    <LoaderCircle className="h-7 w-7 animate-spin text-[rgba(255,255,255,0.95)]" aria-hidden="true" />
+                    <span className="text-12 text-[rgba(203,213,225,0.85)]">Memuat pembaca Manual Book...</span>
+                  </div>
+                }
+              >
+                <LazyManualBookFlipbook
+                  isModal={true}
+                  onClose={() => {
+                    setManualBookOpen(false);
+                  }}
+                />
+              </Suspense>
+            </div>,
+            document.body,
+          )
+        : null}
 
       {fullscreen3D && typeof document !== 'undefined'
         ? createPortal(

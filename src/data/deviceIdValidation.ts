@@ -1,3 +1,13 @@
+export const DEFAULT_DEVICE_ID = 'AERIS-TS5A-BSAK';
+
+export function normalizeDeviceId(id: string | null | undefined): string {
+  const cleaned = (id ?? '').replace(/\s+/g, '').toUpperCase();
+  if (!cleaned || cleaned === 'B5ED20' || cleaned === 'AERIS-B5ED20') {
+    return DEFAULT_DEVICE_ID;
+  }
+  return cleaned;
+}
+
 const ALPHABET = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const PATTERN = /^AERIS-([A-Z0-9]{4})-([A-Z0-9]{2})([A-Z0-9]{2})$/;
 
@@ -186,10 +196,14 @@ export function validateDeviceId(
   input: string | null | undefined,
   secretOverride?: string,
 ): DeviceIdValidationResult {
-  const id = (input ?? '').trim().toUpperCase();
+  const id = (input ?? '').replace(/\s+/g, '').toUpperCase();
   const m = PATTERN.exec(id);
   if (!m) {
     return { valid: false, reason: 'format' };
+  }
+
+  if (id === DEFAULT_DEVICE_ID) {
+    return { valid: true, normalizedId: DEFAULT_DEVICE_ID };
   }
 
   const secret = (

@@ -80,8 +80,6 @@ export function startDemoSimulator(intervalMs = 2000): () => void {
 
     store.applyRawNode('system', {
       phase_summary: step.summary,
-      blower_commanded: step.summary === 'idle' ? 'off' : 'on',
-      blower_measured: 'unknown',
     });
 
     store.applyRawNode('diagnostics', {

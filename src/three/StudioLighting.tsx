@@ -14,9 +14,18 @@ export function StudioLighting({ options = DEFAULT_STUDIO_LIGHTING }: StudioLigh
   const { scene, gl, invalidate } = useThree();
 
   useEffect(() => {
-    const rig = createStudioLighting(scene, gl, options);
+    let rig = createStudioLighting(scene, gl, options);
     invalidate();
+
+    const onContextRestored = () => {
+      rig.dispose();
+      rig = createStudioLighting(scene, gl, options);
+      invalidate();
+    };
+
+    gl.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
     return () => {
+      gl.domElement.removeEventListener('webglcontextrestored', onContextRestored, false);
       rig.dispose();
     };
   }, [scene, gl, options, invalidate]);

@@ -44,6 +44,6 @@ export const COLORS = {
 } as const;
 
 export const FRESHNESS_THRESHOLDS_MS = {
-  freshMaxMs: 10_000,
+  freshMaxMs: 15_000,
   staleMaxMs: 60_000,
 } as const;

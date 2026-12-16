@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
@@ -13,7 +13,10 @@ import { usePreferencesStore } from '@/data/preferencesStore';
 import { Skeleton } from '@/design';
 import { COLORS } from '@/design/tokens';
 import { LoginScreen } from '@/features/auth/LoginScreen';
-import { OverviewPage } from '@/features/overview/OverviewPage';
+
+const OverviewPage = lazy(() =>
+  import('@/features/overview/OverviewPage').then((m) => ({ default: m.OverviewPage })),
+);
 
 const ENABLE_DEV_ROUTES = import.meta.env.DEV || import.meta.env.VITE_DEV_ROUTES === 'true';
 
@@ -41,7 +44,46 @@ const DevicesPage = lazy(() => import('@/features/devices/DevicesPage'));
 const BlockchainWalletPage = lazy(() => import('@/features/blockchain/BlockchainWalletPage'));
 const HistoryPage = lazy(() => import('@/features/history/HistoryPage'));
 
-function AuthenticatedRoutes() {
+function resolveSafeRedirect(rawRedirect: string | null, focusDeviceId: boolean): string {
+  const base =
+    rawRedirect && rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/';
+  if (!focusDeviceId) {
+    return base;
+  }
+  const separator = base.includes('?') ? '&' : '?';
+  return base.includes('focusDeviceId=') ? base : `${base}${separator}focusDeviceId=true`;
+}
+
+function LoginRoute() {
+  const authLoading = useAuthStore((s) => s.authLoading);
+  const user = useAuthStore((s) => s.user);
+  const [searchParams] = useSearchParams();
+
+  const rawRedirect = searchParams.get('redirect');
+  const focusDeviceId = searchParams.get('focusDeviceId') === 'true';
+  const targetUrl = resolveSafeRedirect(rawRedirect, focusDeviceId);
+  const backTo = resolveSafeRedirect(rawRedirect, false);
+
+  if (authLoading) {
+    return (
+      <main className="min-h-screen w-full bg-bg text-on-surface flex items-center justify-center p-6">
+        <div className="w-full max-w-sm aeris-card p-6 flex flex-col gap-3">
+          <Skeleton height={16} className="max-w-[140px]" />
+          <Skeleton height={44} />
+          <Skeleton height={44} />
+        </div>
+      </main>
+    );
+  }
+
+  if (user) {
+    return <Navigate to={targetUrl} replace />;
+  }
+
+  return <LoginScreen backTo={backTo} />;
+}
+
+function MainRoutes() {
   return (
     <AppShell>
       <Suspense fallback={<Skeleton height={280} />}>
@@ -60,29 +102,6 @@ function AuthenticatedRoutes() {
       </Suspense>
     </AppShell>
   );
-}
-
-function RootGate() {
-  const authLoading = useAuthStore((s) => s.authLoading);
-  const user = useAuthStore((s) => s.user);
-
-  if (authLoading) {
-    return (
-      <main className="min-h-screen w-full bg-bg text-on-surface flex items-center justify-center p-6">
-        <div className="w-full max-w-sm aeris-card p-6 flex flex-col gap-3">
-          <Skeleton height={16} className="max-w-[140px]" />
-          <Skeleton height={44} />
-          <Skeleton height={44} />
-        </div>
-      </main>
-    );
-  }
-
-  if (!user) {
-    return <LoginScreen />;
-  }
-
-  return <AuthenticatedRoutes />;
 }
 
 export function App() {
@@ -180,7 +199,8 @@ export function App() {
               }
             />
           ) : null}
-          <Route path="*" element={<RootGate />} />
+          <Route path="/login" element={<LoginRoute />} />
+          <Route path="*" element={<MainRoutes />} />
         </Routes>
       </LiveDataProvider>
     </BrowserRouter>

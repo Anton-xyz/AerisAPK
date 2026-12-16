@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { ContactShadows, Html, OrbitControls } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
 import { evaluateDeviceStatus, evaluateFreshness, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
-import { usePreferencesStore } from '@/data/preferencesStore';
 import { COLORS } from '@/design/tokens';
 import { resolvePartInfo, type PartInfo } from '@/features/cells/parts';
 import { applyCellVisualState } from '@/three/binding';
@@ -16,7 +15,9 @@ import {
   loadOptimizedGlb,
 } from '@/three/modelLoader';
 import { StudioLighting } from '@/three/StudioLighting';
-import { ViewportShell } from '@/three/ViewportShell';
+import { applyEnvMapIntensity, DEFAULT_STUDIO_LIGHTING } from '@/three/studioLightingCore';
+import { ViewportShell, WebGLErrorBoundary } from '@/three/ViewportShell';
+import { isWebGLAvailable } from '@/three/webglSupport';
 
 const CELL_EXPLODE_OFFSETS: ReadonlyArray<{ match: RegExp; y: number; x: number }> = [
   { match: /_iris_top_/, y: 0.16, x: 0 },
@@ -30,12 +31,19 @@ const CELL_EXPLODE_OFFSETS: ReadonlyArray<{ match: RegExp; y: number; x: number 
 
 const CELL_CAM_POS = new THREE.Vector3(0.45, 0.28, 0.52);
 const CELL_CAM_TARGET = new THREE.Vector3(0, 0.11, 0);
+const CELL_DPR: [number, number] = [1, 1.5];
+const CELL_GL_CONFIG = { antialias: true, powerPreference: 'high-performance' } as const;
+const CELL_CAMERA_CONFIG = {
+  position: [CELL_CAM_POS.x, CELL_CAM_POS.y, CELL_CAM_POS.z] as [number, number, number],
+  fov: 38,
+  near: 0.01,
+  far: 20,
+};
 
 interface CellSceneProps {
   cellKey: 'cell_01' | 'cell_02';
   isVisible: boolean;
   exploded: boolean;
-  lowQuality: boolean;
   resetSignal: number;
   selectedPart: PartInfo | null;
   lastInteractionMsRef: React.MutableRefObject<number>;
@@ -43,11 +51,10 @@ interface CellSceneProps {
   onSelectPart: (part: PartInfo | null) => void;
 }
 
-function CellScene({
+const CellScene = memo(function CellScene({
   cellKey,
   isVisible,
   exploded,
-  lowQuality,
   resetSignal,
   selectedPart,
   lastInteractionMsRef,
@@ -63,39 +70,40 @@ function CellScene({
   const fpsLastMsRef = useRef(performance.now());
   const isResettingCamRef = useRef(false);
 
-  const nowMs = useNowMs();
   const cellSlot = useLiveStore((s) => s[cellKey]);
   const env = useLiveStore((s) => s.environment);
   const connOnline = useLiveStore((s) => s.deviceOnline);
   const lastUpdate = useLiveStore((s) => s.lastUpdate);
 
-  const devStatus = evaluateDeviceStatus({
-    connectionOnline: connOnline,
-    lastUpdateIso: lastUpdate,
-    fallbackTsIso: env.data?.ts ?? null,
-    nowMs,
-  });
-
-  const cellFreshness = evaluateFreshness({
-    tsIso: cellSlot.data?.ts ?? null,
-    nowMs,
-    deviceOnline: devStatus.online,
-    sensorStatus: cellSlot.data?.sensor_status,
-    invalidPayload: cellSlot.invalid,
-  });
-
-  const co2Fresh =
-    devStatus.online &&
-    env.data !== null &&
-    !env.invalid &&
-    env.data.co2_valid &&
-    env.data.co2_ppm !== null &&
-    evaluateFreshness({
-      tsIso: env.data.ts,
-      nowMs,
-      deviceOnline: devStatus.online,
-      invalidPayload: env.invalid,
-    }).state === 'fresh';
+  const { cellFreshness, co2Fresh } = useMemo(() => {
+    const evalNowMs = Date.now();
+    const dev = evaluateDeviceStatus({
+      connectionOnline: connOnline,
+      lastUpdateIso: lastUpdate,
+      fallbackTsIso: env.data?.ts ?? null,
+      nowMs: evalNowMs,
+    });
+    const cellFresh = evaluateFreshness({
+      tsIso: cellSlot.data?.ts ?? null,
+      nowMs: evalNowMs,
+      deviceOnline: dev.online,
+      sensorStatus: cellSlot.data?.sensor_status,
+      invalidPayload: cellSlot.invalid,
+    });
+    const co2 =
+      dev.online &&
+      env.data !== null &&
+      !env.invalid &&
+      env.data.co2_valid &&
+      env.data.co2_ppm !== null &&
+      evaluateFreshness({
+        tsIso: env.data.ts,
+        nowMs: evalNowMs,
+        deviceOnline: dev.online,
+        invalidPayload: env.invalid,
+      }).state === 'fresh';
+    return { cellFreshness: cellFresh, co2Fresh: co2 };
+  }, [connOnline, lastUpdate, env, cellSlot]);
 
   useEffect(() => {
     let active = true;
@@ -107,6 +115,7 @@ function CellScene({
         return;
       }
       isolateMaterials(scene);
+      applyEnvMapIntensity(scene, DEFAULT_STUDIO_LIGHTING.envMapIntensity);
       applyTextureAnisotropy(scene, gl);
 
       const baseMap = new Map<THREE.Object3D, THREE.Vector3>();
@@ -259,17 +268,15 @@ function CellScene({
         </Html>
       ) : null}
 
-      {!lowQuality ? (
-        <ContactShadows
-          position={[0, -0.01, 0]}
-          opacity={0.45}
-          scale={0.9}
-          blur={2.0}
-          far={0.7}
-          frames={1}
-          color="#000000"
-        />
-      ) : null}
+      <ContactShadows
+        position={[0, -0.01, 0]}
+        opacity={0.45}
+        scale={0.9}
+        blur={2.0}
+        far={0.7}
+        frames={1}
+        color="#000000"
+      />
 
       <OrbitControls
         ref={controlsRef}
@@ -292,7 +299,7 @@ function CellScene({
       />
     </>
   );
-}
+});
 
 export interface CellViewerProps {
   cellKey?: 'cell_01' | 'cell_02';
@@ -306,13 +313,44 @@ export function CellViewer({ cellKey = 'cell_01', heightClassName }: CellViewerP
   const envTs = useLiveStore((s) => s.environment.data?.ts ?? null);
   const nowMs = useNowMs();
 
-  const prefLowQuality = usePreferencesStore((s) => s.lowQuality3D);
   const [exploded, setExploded] = useState(false);
-  const [lowQualityOverride, setLowQualityOverride] = useState<boolean | null>(null);
-  const lowQuality = lowQualityOverride ?? prefLowQuality;
   const [resetSignal, setResetSignal] = useState(0);
   const [selectedPart, setSelectedPart] = useState<PartInfo | null>(null);
   const lastInteractionMsRef = useRef<number>(Date.now());
+
+  const handleToggleExplode = useCallback(() => {
+    setExploded((v) => !v);
+  }, []);
+
+  const handleResetCamera = useCallback(() => {
+    setResetSignal((n) => n + 1);
+  }, []);
+
+  const handleCanvasCreated = useCallback(({ gl }: { gl: THREE.WebGLRenderer }) => {
+    gl.toneMapping = THREE.ACESFilmicToneMapping;
+    gl.toneMappingExposure = DEFAULT_STUDIO_LIGHTING.exposure;
+    gl.outputColorSpace = THREE.SRGBColorSpace;
+    gl.domElement.addEventListener(
+      'webglcontextlost',
+      (e) => {
+        e.preventDefault();
+      },
+      false,
+    );
+    gl.domElement.addEventListener(
+      'webglcontextrestored',
+      () => {
+        gl.toneMapping = THREE.ACESFilmicToneMapping;
+        gl.toneMappingExposure = DEFAULT_STUDIO_LIGHTING.exposure;
+        gl.outputColorSpace = THREE.SRGBColorSpace;
+      },
+      false,
+    );
+  }, []);
+
+  const handlePointerMissed = useCallback(() => {
+    setSelectedPart(null);
+  }, []);
 
   const devStatus = evaluateDeviceStatus({
     connectionOnline: connOnline,
@@ -334,70 +372,44 @@ export function CellViewer({ cellKey = 'cell_01', heightClassName }: CellViewerP
       freshness={devStatus.freshness}
       ageLabel={devStatus.ageLabel}
       exploded={exploded}
-      onToggleExplode={() => {
-        setExploded((v) => !v);
-      }}
-      lowQuality={lowQuality}
-      onToggleLowQuality={() => {
-        setLowQualityOverride(!lowQuality);
-      }}
-      onResetCamera={() => {
-        setResetSignal((n) => n + 1);
-      }}
+      onToggleExplode={handleToggleExplode}
+      onResetCamera={handleResetCamera}
       overlayBottomLeft={overlay}
       heightClassName={heightClassName}
     >
-      {({ isVisible, onUserInteract, fpsRef }) => (
-        <Canvas
-          frameloop={isVisible ? 'always' : 'never'}
-          dpr={
-            lowQuality
-              ? 1
-              : [
-                  1.25,
-                  Math.max(
-                    1.25,
-                    typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 2, 2) : 2,
-                  ),
-                ]
-          }
-          gl={{ antialias: true, powerPreference: 'high-performance' }}
-          onCreated={({ gl }) => {
-            gl.domElement.addEventListener(
-              'webglcontextlost',
-              (e) => {
-                e.preventDefault();
-              },
-              false,
-            );
-          }}
-          camera={{
-            position: [CELL_CAM_POS.x, CELL_CAM_POS.y, CELL_CAM_POS.z],
-            fov: 38,
-            near: 0.01,
-            far: 20,
-          }}
-          onPointerDown={() => {
-            lastInteractionMsRef.current = Date.now();
-            onUserInteract();
-          }}
-          onPointerMissed={() => {
-            setSelectedPart(null);
-          }}
-        >
-          <CellScene
-            cellKey={cellKey}
-            isVisible={isVisible}
-            exploded={exploded}
-            lowQuality={lowQuality}
-            resetSignal={resetSignal}
-            selectedPart={selectedPart}
-            lastInteractionMsRef={lastInteractionMsRef}
-            fpsRef={fpsRef}
-            onSelectPart={setSelectedPart}
-          />
-        </Canvas>
-      )}
+      {({ isVisible, onUserInteract, fpsRef }) =>
+        isWebGLAvailable() ? (
+          <WebGLErrorBoundary>
+            <Canvas
+              frameloop={isVisible ? 'always' : 'never'}
+              dpr={CELL_DPR}
+              gl={CELL_GL_CONFIG}
+              onCreated={handleCanvasCreated}
+              camera={CELL_CAMERA_CONFIG}
+              onPointerDown={() => {
+                lastInteractionMsRef.current = Date.now();
+                onUserInteract();
+              }}
+              onPointerMissed={handlePointerMissed}
+            >
+              <CellScene
+                cellKey={cellKey}
+                isVisible={isVisible}
+                exploded={exploded}
+                resetSignal={resetSignal}
+                selectedPart={selectedPart}
+                lastInteractionMsRef={lastInteractionMsRef}
+                fpsRef={fpsRef}
+                onSelectPart={setSelectedPart}
+              />
+            </Canvas>
+          </WebGLErrorBoundary>
+        ) : (
+          <div className="flex h-full w-full items-center justify-center p-4 text-center text-12 text-on-surface-muted">
+            WebGL tidak tersedia pada perangkat atau browser ini.
+          </div>
+        )
+      }
     </ViewportShell>
   );
 }

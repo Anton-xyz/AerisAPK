@@ -59,7 +59,6 @@ export function WidgetCard({
   ageLabel,
   subtitle,
   size = 'default',
-  surface: _surface = 'matte',
   children,
   className = '',
 }: WidgetCardProps) {

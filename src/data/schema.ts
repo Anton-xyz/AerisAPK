@@ -49,13 +49,32 @@ export interface PressureData {
 
 export type PtcMode = 'auto' | 'manual_on' | 'manual_off';
 
+export type PhaseDetail = 'absorb' | 'regen' | 'cooling' | 'harvest' | 'rest' | 'idle' | 'standby';
+
 export interface SystemData {
   phase_summary: Phase;
-  blower_commanded: 'on' | 'off' | null;
-  blower_measured: 'on' | 'off' | 'unknown';
+  phase_detail?: PhaseDetail;
+  phase_remaining_s?: number;
+  completed_cycles?: number;
+  recipe_id?: string;
+  absorb_min?: number;
+  ptc_enabled?: boolean;
+  regen_temp_c?: number;
   ptc_on?: boolean;
   ptc_mode?: PtcMode;
   ptc_pin?: number;
+  ptc_target_c?: number;
+  ptc_limit_c?: number;
+  pump_on?: boolean;
+  pump_mode?: string;
+  servo_open?: boolean;
+  servo_angle?: number;
+  servo_mode?: string;
+  solenoid_on?: boolean;
+  solenoid_mode?: string;
+  vacuum_on?: boolean;
+  vacuum_mode?: string;
+  sorbent_temp_c?: number;
   wifi_ssid?: string;
 }
 
@@ -383,37 +402,95 @@ function isPtcMode(v: unknown): v is PtcMode {
   return typeof v === 'string' && PTC_MODES.has(v);
 }
 
+const VALID_PHASE_DETAILS = new Set<PhaseDetail>([
+  'absorb',
+  'regen',
+  'cooling',
+  'harvest',
+  'rest',
+  'idle',
+  'standby',
+]);
+
+function normalizePhaseDetail(raw: unknown): PhaseDetail | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim().toLowerCase() as PhaseDetail;
+  return VALID_PHASE_DETAILS.has(cleaned) ? cleaned : undefined;
+}
+
+function readOptionalStr(raw: Record<string, unknown>, key: string): string | undefined {
+  const val = raw[key];
+  return typeof val === 'string' && val.trim().length > 0 ? val.trim() : undefined;
+}
+
 export function parseSystemData(raw: unknown): ValidationResult<SystemData> {
   if (!isRecord(raw)) return { ok: false, error: 'system bukan objek' };
-  const cmd = raw['blower_commanded'];
-  const meas = raw['blower_measured'];
   const phaseSummary = normalizePhase(raw['phase_summary']);
-  if (
-    !phaseSummary ||
-    (cmd !== 'on' && cmd !== 'off' && cmd !== null) ||
-    (meas !== 'on' && meas !== 'off' && meas !== 'unknown')
-  ) {
+  if (!phaseSummary) {
     return { ok: false, error: 'field system tidak valid' };
   }
+  const phaseDetail = normalizePhaseDetail(raw['phase_detail']);
+  const phaseRemainingS =
+    isFiniteNum(raw['phase_remaining_s']) && raw['phase_remaining_s'] >= 0
+      ? Math.round(raw['phase_remaining_s'])
+      : undefined;
+  const completedCycles =
+    isFiniteNum(raw['completed_cycles']) && raw['completed_cycles'] >= 0
+      ? Math.round(raw['completed_cycles'])
+      : undefined;
+  const recipeId = readOptionalStr(raw, 'recipe_id');
+  const absorbMin =
+    isFiniteNum(raw['absorb_min']) && raw['absorb_min'] > 0
+      ? Math.round(raw['absorb_min'])
+      : undefined;
+  const ptcEnabled = isBool(raw['ptc_enabled']) ? raw['ptc_enabled'] : undefined;
+  const regenTempC =
+    isFiniteNum(raw['regen_temp_c']) && raw['regen_temp_c'] >= 0
+      ? Number(raw['regen_temp_c'].toFixed(1))
+      : undefined;
   const ptcOn = isBool(raw['ptc_on']) ? raw['ptc_on'] : undefined;
   const ptcMode = isPtcMode(raw['ptc_mode']) ? raw['ptc_mode'] : undefined;
   const ptcPin = isFiniteNum(raw['ptc_pin']) ? raw['ptc_pin'] : undefined;
-  const wifiSsid =
-    typeof raw['wifi_ssid'] === 'string' && raw['wifi_ssid'].trim().length > 0
-      ? raw['wifi_ssid']
-      : typeof raw['ssid'] === 'string' && raw['ssid'].trim().length > 0
-        ? raw['ssid']
-        : undefined;
+  const ptcTargetC = isFiniteNum(raw['ptc_target_c']) ? raw['ptc_target_c'] : undefined;
+  const ptcLimitC = isFiniteNum(raw['ptc_limit_c']) ? raw['ptc_limit_c'] : undefined;
+  const pumpOn = isBool(raw['pump_on']) ? raw['pump_on'] : undefined;
+  const pumpMode = readOptionalStr(raw, 'pump_mode');
+  const servoOpen = isBool(raw['servo_open']) ? raw['servo_open'] : undefined;
+  const servoAngle = isFiniteNum(raw['servo_angle']) ? raw['servo_angle'] : undefined;
+  const servoMode = readOptionalStr(raw, 'servo_mode');
+  const solenoidOn = isBool(raw['solenoid_on']) ? raw['solenoid_on'] : undefined;
+  const solenoidMode = readOptionalStr(raw, 'solenoid_mode');
+  const vacuumOn = isBool(raw['vacuum_on']) ? raw['vacuum_on'] : undefined;
+  const vacuumMode = readOptionalStr(raw, 'vacuum_mode');
+  const sorbentTempC = isFiniteNum(raw['sorbent_temp_c']) ? raw['sorbent_temp_c'] : undefined;
+  const wifiSsid = readOptionalStr(raw, 'wifi_ssid') ?? readOptionalStr(raw, 'ssid');
 
   return {
     ok: true,
     data: {
       phase_summary: phaseSummary,
-      blower_commanded: cmd,
-      blower_measured: meas,
+      ...(phaseDetail !== undefined ? { phase_detail: phaseDetail } : {}),
+      ...(phaseRemainingS !== undefined ? { phase_remaining_s: phaseRemainingS } : {}),
+      ...(completedCycles !== undefined ? { completed_cycles: completedCycles } : {}),
+      ...(recipeId !== undefined ? { recipe_id: recipeId } : {}),
+      ...(absorbMin !== undefined ? { absorb_min: absorbMin } : {}),
+      ...(ptcEnabled !== undefined ? { ptc_enabled: ptcEnabled } : {}),
+      ...(regenTempC !== undefined ? { regen_temp_c: regenTempC } : {}),
       ...(ptcOn !== undefined ? { ptc_on: ptcOn } : {}),
       ...(ptcMode !== undefined ? { ptc_mode: ptcMode } : {}),
       ...(ptcPin !== undefined ? { ptc_pin: ptcPin } : {}),
+      ...(ptcTargetC !== undefined ? { ptc_target_c: ptcTargetC } : {}),
+      ...(ptcLimitC !== undefined ? { ptc_limit_c: ptcLimitC } : {}),
+      ...(pumpOn !== undefined ? { pump_on: pumpOn } : {}),
+      ...(pumpMode !== undefined ? { pump_mode: pumpMode } : {}),
+      ...(servoOpen !== undefined ? { servo_open: servoOpen } : {}),
+      ...(servoAngle !== undefined ? { servo_angle: servoAngle } : {}),
+      ...(servoMode !== undefined ? { servo_mode: servoMode } : {}),
+      ...(solenoidOn !== undefined ? { solenoid_on: solenoidOn } : {}),
+      ...(solenoidMode !== undefined ? { solenoid_mode: solenoidMode } : {}),
+      ...(vacuumOn !== undefined ? { vacuum_on: vacuumOn } : {}),
+      ...(vacuumMode !== undefined ? { vacuum_mode: vacuumMode } : {}),
+      ...(sorbentTempC !== undefined ? { sorbent_temp_c: sorbentTempC } : {}),
       ...(wifiSsid !== undefined ? { wifi_ssid: wifiSsid } : {}),
     },
   };
@@ -472,6 +549,15 @@ export function parseLastUpdate(raw: unknown): ValidationResult<string> {
 
 export function parseBackfillData(raw: unknown): ValidationResult<BackfillData> {
   if (!isRecord(raw)) return { ok: false, error: 'backfill bukan objek' };
+  const cellTempRaw = raw['cell_temp_c'] !== undefined ? raw['cell_temp_c'] : raw['ds1_temp_c'];
+  const cellValid = isBool(raw['cell_valid'])
+    ? raw['cell_valid']
+    : isBool(raw['ds1_valid'])
+      ? raw['ds1_valid']
+      : true;
+  const pumpOn = isBool(raw['pump_on']) ? raw['pump_on'] : false;
+  const servoOpen = isBool(raw['servo_open']) ? raw['servo_open'] : false;
+
   if (
     raw['backfill'] !== true ||
     !isNullableIsoString(raw['ts']) ||
@@ -484,11 +570,8 @@ export function parseBackfillData(raw: unknown): ValidationResult<BackfillData> 
     !isNullableFiniteNum(raw['humidity_rh']) ||
     !isBool(raw['co2_valid']) ||
     !isBool(raw['dht_valid']) ||
-    !isNullableFiniteNum(raw['cell_temp_c']) ||
-    !isBool(raw['cell_valid']) ||
-    !isBool(raw['heater_on']) ||
-    !isBool(raw['pump_on']) ||
-    !isBool(raw['servo_open'])
+    !isNullableFiniteNum(cellTempRaw) ||
+    !isBool(raw['heater_on'])
   ) {
     return { ok: false, error: 'field backfill tidak valid' };
   }
@@ -505,11 +588,11 @@ export function parseBackfillData(raw: unknown): ValidationResult<BackfillData> 
       humidity_rh: raw['humidity_rh'],
       co2_valid: raw['co2_valid'],
       dht_valid: raw['dht_valid'],
-      cell_temp_c: raw['cell_temp_c'],
-      cell_valid: raw['cell_valid'],
+      cell_temp_c: cellTempRaw,
+      cell_valid: cellValid,
       heater_on: raw['heater_on'],
-      pump_on: raw['pump_on'],
-      servo_open: raw['servo_open'],
+      pump_on: pumpOn,
+      servo_open: servoOpen,
       backfill: true,
     },
   };

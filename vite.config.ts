@@ -32,6 +32,11 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), serveAssetsSrcInDev()],
+    server: {
+      watch: {
+        ignored: ['**/android/**', '**/dist/**', '**/.firebase/**', '**/.gradle/**'],
+      },
+    },
     define: {
       'import.meta.env.VITE_DEVICE_ID_SECRET': JSON.stringify(deviceIdSecret),
     },

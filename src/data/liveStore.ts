@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { DEFAULT_DEVICE_ID, normalizeDeviceId } from '@/data/deviceIdValidation';
 import {
   parseCellData,
   parseConnectionData,
@@ -24,6 +25,14 @@ import {
   MAX_RING_BUFFER_POINTS,
   type SeriesRingBuffer,
 } from '@/data/ringBuffer';
+import {
+  CELL_TEMP_SMOOTHING_CONFIG,
+  CO2_SMOOTHING_CONFIG,
+  ENV_TEMP_SMOOTHING_CONFIG,
+  HUMIDITY_SMOOTHING_CONFIG,
+  isDs18b20Outlier,
+  smoothTelemetryValue,
+} from '@/data/telemetrySmoothing';
 
 export type NodeKey =
   | 'connection'
@@ -135,12 +144,14 @@ export interface LiveStoreState {
   resetTelemetry: () => void;
 }
 
-const DEFAULT_DEVICE_ID = import.meta.env.VITE_DEVICE_ID?.trim() || 'B5ED20';
+const RESOLVED_DEFAULT_DEVICE_ID = normalizeDeviceId(
+  import.meta.env.VITE_DEVICE_ID?.trim() || DEFAULT_DEVICE_ID,
+);
 
 const INITIAL_DATA_SOURCE: DataSourceKind = 'mqtt';
 
 export const useLiveStore = create<LiveStoreState>((set) => ({
-  deviceId: DEFAULT_DEVICE_ID,
+  deviceId: RESOLVED_DEFAULT_DEVICE_ID,
   deviceIdConfirmed: false,
   dataSource: INITIAL_DATA_SOURCE,
   demoMode: false,
@@ -169,7 +180,7 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
 
   setDeviceId: (id) => {
     set({
-      deviceId: id.trim() || DEFAULT_DEVICE_ID,
+      deviceId: normalizeDeviceId(id),
       connection: emptySlot(),
       environment: emptySlot(),
       cell_01: emptySlot(),
@@ -188,8 +199,9 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
   },
 
   confirmDeviceId: (id) => {
-    const cleaned = id.trim();
-    if (!cleaned) return;
+    const raw = id.trim();
+    if (!raw) return;
+    const cleaned = normalizeDeviceId(raw);
     set({
       deviceId: cleaned,
       deviceIdConfirmed: true,
@@ -317,14 +329,55 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
         }
         set((state) => {
           const d = res.data;
-          const co2Val = d.co2_valid ? d.co2_ppm : null;
-          const tempVal = d.dht_valid ? d.temperature_c : null;
-          const rhVal = d.dht_valid ? d.humidity_rh : null;
+          const prevSlot = state.environment;
+          const isDuplicateSeq = prevSlot.data?.seq === d.seq;
+          const dtMs = prevSlot.receivedAtMs !== null ? now - prevSlot.receivedAtMs : 2000;
+
+          const co2Val = d.co2_valid
+            ? isDuplicateSeq
+              ? (prevSlot.data?.co2_ppm ?? d.co2_ppm)
+              : smoothTelemetryValue(
+                  prevSlot.data?.co2_valid ? prevSlot.data.co2_ppm : null,
+                  d.co2_ppm,
+                  dtMs,
+                  CO2_SMOOTHING_CONFIG,
+                )
+            : null;
+
+          const tempVal = d.dht_valid
+            ? isDuplicateSeq
+              ? (prevSlot.data?.temperature_c ?? d.temperature_c)
+              : smoothTelemetryValue(
+                  prevSlot.data?.dht_valid ? prevSlot.data.temperature_c : null,
+                  d.temperature_c,
+                  dtMs,
+                  ENV_TEMP_SMOOTHING_CONFIG,
+                )
+            : null;
+
+          const rhVal = d.dht_valid
+            ? isDuplicateSeq
+              ? (prevSlot.data?.humidity_rh ?? d.humidity_rh)
+              : smoothTelemetryValue(
+                  prevSlot.data?.dht_valid ? prevSlot.data.humidity_rh : null,
+                  d.humidity_rh,
+                  dtMs,
+                  HUMIDITY_SMOOTHING_CONFIG,
+                )
+            : null;
+
+          const smoothedData: EnvironmentData = {
+            ...d,
+            co2_ppm: d.co2_valid ? co2Val : d.co2_ppm,
+            temperature_c: d.dht_valid ? tempVal : d.temperature_c,
+            humidity_rh: d.dht_valid ? rhVal : d.humidity_rh,
+          };
+
           return {
-            environment: { data: d, invalid: false, error: null, receivedAtMs: now },
+            environment: { data: smoothedData, invalid: false, error: null, receivedAtMs: now },
             lastValidTs: {
               ...state.lastValidTs,
-              co2: d.co2_valid && d.co2_ppm !== null ? d.ts : state.lastValidTs.co2,
+              co2: d.co2_valid && co2Val !== null ? d.ts : state.lastValidTs.co2,
               dht: d.dht_valid ? d.ts : state.lastValidTs.dht,
             },
             series: {
@@ -349,7 +402,31 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
         }
         set((state) => {
           const d = res.data;
-          const tempVal = d.sensor_status === 'valid' ? d.temperature_c : null;
+          const prevSlot = state[node];
+          const isDuplicateSeq = prevSlot.data?.seq === d.seq;
+          const dtMs = prevSlot.receivedAtMs !== null ? now - prevSlot.receivedAtMs : 2000;
+
+          const prevTemp =
+            prevSlot.data?.sensor_status === 'valid' ? prevSlot.data.temperature_c : null;
+          const isOutlier =
+            d.sensor_status === 'valid' && isDs18b20Outlier(d.temperature_c, prevTemp);
+          const tempVal =
+            d.sensor_status === 'valid'
+              ? isDuplicateSeq || isOutlier
+                ? prevTemp
+                : smoothTelemetryValue(
+                    prevTemp,
+                    d.temperature_c,
+                    dtMs,
+                    CELL_TEMP_SMOOTHING_CONFIG,
+                  )
+              : null;
+
+          const smoothedData: CellData = {
+            ...d,
+            temperature_c: d.sensor_status === 'valid' ? tempVal : d.temperature_c,
+          };
+
           const seriesKey = node === 'cell_01' ? 'cell01Temp' : 'cell02Temp';
           const phasesKey = node === 'cell_01' ? 'cell01Phases' : 'cell02Phases';
           const prevBuf = state.series[seriesKey];
@@ -372,7 +449,7 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
               : prevHist;
 
           return {
-            [node]: { data: d, invalid: false, error: null, receivedAtMs: now },
+            [node]: { data: smoothedData, invalid: false, error: null, receivedAtMs: now },
             lastValidTs: {
               ...state.lastValidTs,
               [node]: d.sensor_status === 'valid' ? d.ts : state.lastValidTs[node],

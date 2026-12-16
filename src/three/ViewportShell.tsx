@@ -1,7 +1,40 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Layers, RotateCcw, Sparkles } from 'lucide-react';
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Layers, RotateCcw } from 'lucide-react';
 import { DemoBanner, StatusPill } from '@/design';
 import type { FreshnessState } from '@/design';
+
+interface WebGLErrorBoundaryProps {
+  children: ReactNode;
+  fallback?: ReactNode;
+}
+
+interface WebGLErrorBoundaryState {
+  hasError: boolean;
+}
+
+export class WebGLErrorBoundary extends Component<
+  WebGLErrorBoundaryProps,
+  WebGLErrorBoundaryState
+> {
+  state: WebGLErrorBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): WebGLErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        this.props.fallback ?? (
+          <div className="flex h-full w-full items-center justify-center p-4 text-center text-12 text-on-surface-muted">
+            Tampilan 3D tidak tersedia pada perangkat atau browser ini.
+          </div>
+        )
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export interface ViewportShellProps {
   demoMode: boolean;
@@ -9,8 +42,6 @@ export interface ViewportShellProps {
   ageLabel?: string;
   exploded: boolean;
   onToggleExplode: () => void;
-  lowQuality: boolean;
-  onToggleLowQuality: () => void;
   onResetCamera: () => void;
   overlayBottomLeft?: ReactNode;
   heightClassName?: string;
@@ -27,8 +58,6 @@ export function ViewportShell({
   ageLabel,
   exploded,
   onToggleExplode,
-  lowQuality,
-  onToggleLowQuality,
   onResetCamera,
   overlayBottomLeft,
   heightClassName = 'h-[420px] md:h-[520px]',
@@ -124,7 +153,7 @@ export function ViewportShell({
         <button
           type="button"
           onClick={onToggleExplode}
-          className={`inline-flex items-center gap-1 rounded-sm border px-2.5 py-1 text-11 font-medium transition-[transform,colors,border-color] duration-150 ease-out active:scale-[0.97] ${
+          className={`inline-flex min-h-[40px] items-center gap-1 rounded-sm border px-2.5 py-1 text-11 font-medium transition-[transform,colors,border-color] duration-150 ease-out active:scale-[0.97] ${
             exploded
               ? 'border-violet-500 bg-ink-800 text-text-hi'
               : 'border-line bg-ink-900/90 text-text-mid hover:text-text-hi hover:border-[#3A3F54]'
@@ -136,23 +165,9 @@ export function ViewportShell({
 
         <button
           type="button"
-          onClick={onToggleLowQuality}
-          title="Kurangi beban GPU (DPR 1, tanpa bayangan kontak)"
-          className={`inline-flex items-center gap-1 rounded-sm border px-2.5 py-1 text-11 font-medium transition-[transform,colors,border-color] duration-150 ease-out active:scale-[0.97] ${
-            lowQuality
-              ? 'border-violet-500 bg-ink-800 text-text-hi'
-              : 'border-line bg-ink-900/90 text-text-mid hover:text-text-hi hover:border-[#3A3F54]'
-          }`}
-        >
-          <Sparkles className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-          <span>Kualitas rendah</span>
-        </button>
-
-        <button
-          type="button"
           onClick={onResetCamera}
           title="Reset kamera (atau ketuk ganda)"
-          className="inline-flex items-center gap-1 rounded-sm border border-line bg-ink-900/90 px-2 py-1 text-11 text-text-mid hover:text-text-hi hover:border-[#3A3F54] transition-[transform,colors,border-color] duration-150 ease-out active:scale-[0.97]"
+          className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1 rounded-sm border border-line bg-ink-900/90 px-2 py-1 text-11 text-text-mid hover:text-text-hi hover:border-[#3A3F54] transition-[transform,colors,border-color] duration-150 ease-out active:scale-[0.97]"
         >
           <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
         </button>

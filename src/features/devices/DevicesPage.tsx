@@ -1,10 +1,13 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Check, Cpu, Plus, Trash2 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { useAuthStore } from '@/data/authStore';
 import { formatDeviceIdValidationError, validateDeviceId } from '@/data/deviceIdValidation';
 import { useDeviceStore } from '@/data/deviceStore';
 import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
 import { Button, EmptyState, Panel, StatusPill } from '@/design';
+import { LoginRequiredModal } from '@/features/auth/LoginRequiredModal';
 
 export function DevicesPage() {
   const devices = useDeviceStore((s) => s.devices);
@@ -25,13 +28,36 @@ export function DevicesPage() {
     nowMs,
   });
 
+  const user = useAuthStore((s) => s.user);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const deviceIdInputRef = useRef<HTMLInputElement | null>(null);
+
   const [draftId, setDraftId] = useState('');
   const [draftLabel, setDraftLabel] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [loginPromptOpen, setLoginPromptOpen] = useState(false);
+
+  useEffect(() => {
+    if (user && searchParams.get('focusDeviceId') === 'true') {
+      deviceIdInputRef.current?.focus();
+      const next = new URLSearchParams(searchParams);
+      next.delete('focusDeviceId');
+      setSearchParams(next, { replace: true });
+    }
+  }, [user, searchParams, setSearchParams]);
+
+  const requireLoginForDeviceId = (): boolean => {
+    if (user) return false;
+    setLoginPromptOpen(true);
+    return true;
+  };
 
   const handleAdd = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const cleaned = draftId.trim().toUpperCase();
+    if (requireLoginForDeviceId()) {
+      return;
+    }
+    const cleaned = draftId.replace(/\s+/g, '').toUpperCase();
     if (!cleaned) {
       setError('ID perangkat wajib diisi.');
       return;
@@ -59,12 +85,21 @@ export function DevicesPage() {
             <label className="flex flex-col gap-1">
               <span className="text-11 text-on-surface-muted">ID Perangkat</span>
               <input
+                ref={deviceIdInputRef}
                 type="text"
                 autoCapitalize="characters"
                 autoCorrect="off"
                 spellCheck={false}
+                readOnly={!user}
                 value={draftId}
+                onFocus={(e) => {
+                  if (!user) {
+                    e.currentTarget.blur();
+                    setLoginPromptOpen(true);
+                  }
+                }}
                 onChange={(e) => {
+                  if (requireLoginForDeviceId()) return;
                   if (error) setError(null);
                   setDraftId(e.target.value);
                 }}
@@ -181,6 +216,12 @@ export function DevicesPage() {
         )}
         </Panel>
       </div>
+      <LoginRequiredModal
+        open={loginPromptOpen}
+        onClose={() => {
+          setLoginPromptOpen(false);
+        }}
+      />
     </div>
   );
 }

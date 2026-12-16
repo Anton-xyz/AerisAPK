@@ -10,23 +10,32 @@ import {
   computeRecipeEnergyCost,
   createInitialLinUcbState,
   evaluateRecipeExpectedReward,
+  FEATURE_DIM,
   fetchLocalWeatherContext,
+  LINUCB_GAMMA,
   recommendRecipe,
+  smoothTelemetrySample,
   updateLinUcbModel,
+  type AerisRecipe,
   type LinUcbContextInput,
   type LinUcbRecommendation,
   type LinUcbState,
-  type Matrix5x5,
+  type MatrixNxN,
   type RecipeArmState,
   type RecipeId,
-  type Vector5,
+  type VectorN,
   type WeatherContext,
 } from '@/features/ml/linUcbOptimizer';
+import {
+  buildPredictiveAnalyticsSummary,
+  type PredictiveAnalyticsSummary,
+} from '@/features/ml/predictiveAnalytics';
 
-const STORAGE_PREFIX = 'aeris-linucb-v1:';
+const STORAGE_PREFIX = 'aeris-linucb-model-v2:';
 const LAST_AUTO_CYCLE_PREFIX = 'aeris-linucb-last-cycle-v1:';
 const WEATHER_REFRESH_MS = 15 * 60 * 1000;
 const MIN_ABSORB_LEARN_MS = 5 * 60 * 1000;
+const AUTO_PILOT_MIN_INTERVAL_MS = 60 * 1000;
 const MAX_LEARNING_HISTORY = 20;
 
 function readLastAutoAppliedCycleKey(deviceId: string): string | null {
@@ -104,15 +113,15 @@ export function computeEstimatedEnergySavingPct(
   return Number((((BASELINE_ENERGY_COST - cost) / BASELINE_ENERGY_COST) * 100).toFixed(1));
 }
 
-function buildStorageKey(uid: string | null, deviceId: string): string {
-  return `${STORAGE_PREFIX}${uid || 'guest'}:${deviceId}`;
+function buildStorageKey(deviceId: string): string {
+  return `${STORAGE_PREFIX}${deviceId}`;
 }
 
-function flattenMatrix5x5(m: Matrix5x5): number[] {
+function flattenMatrix(m: MatrixNxN): number[] {
   const flat: number[] = [];
-  for (let r = 0; r < 5; r++) {
+  for (let r = 0; r < FEATURE_DIM; r++) {
     const row = m[r];
-    for (let c = 0; c < 5; c++) {
+    for (let c = 0; c < FEATURE_DIM; c++) {
       const val = row?.[c] ?? (r === c ? 1 : 0);
       flat.push(Number.isFinite(val) ? val : r === c ? 1 : 0);
     }
@@ -120,39 +129,41 @@ function flattenMatrix5x5(m: Matrix5x5): number[] {
   return flat;
 }
 
-function unflattenMatrix5x5(flat: unknown, fallback: Matrix5x5): Matrix5x5 {
-  if (!Array.isArray(flat) || flat.length !== 25) return fallback;
-  const rows: Vector5[] = [];
-  for (let r = 0; r < 5; r++) {
-    const base = r * 5;
-    const v = (idx: number, def: number): number => {
-      const raw: unknown = flat[base + idx];
-      return typeof raw === 'number' && Number.isFinite(raw) ? raw : def;
-    };
-    rows.push([
-      v(0, r === 0 ? 1 : 0),
-      v(1, r === 1 ? 1 : 0),
-      v(2, r === 2 ? 1 : 0),
-      v(3, r === 3 ? 1 : 0),
-      v(4, r === 4 ? 1 : 0),
-    ]);
-  }
-  return [
-    rows[0] ?? fallback[0],
-    rows[1] ?? fallback[1],
-    rows[2] ?? fallback[2],
-    rows[3] ?? fallback[3],
-    rows[4] ?? fallback[4],
-  ];
+function unflattenMatrix(flat: unknown, fallback: MatrixNxN): MatrixNxN {
+  if (!Array.isArray(flat)) return fallback;
+
+  const srcDim =
+    flat.length === FEATURE_DIM * FEATURE_DIM
+      ? FEATURE_DIM
+      : flat.length === 49
+        ? 7
+        : flat.length === 25
+          ? 5
+          : 0;
+  if (srcDim === 0) return fallback;
+
+  return Array.from({ length: FEATURE_DIM }, (_, r) =>
+    Array.from({ length: FEATURE_DIM }, (_, c) => {
+      const def = r === c ? 1 : 0;
+      if (r < srcDim && c < srcDim) {
+        const raw: unknown = flat[r * srcDim + c];
+        return typeof raw === 'number' && Number.isFinite(raw) ? raw : def;
+      }
+      return def;
+    }),
+  );
 }
 
-function toVector5(raw: unknown, fallback: Vector5): Vector5 {
-  if (!Array.isArray(raw) || raw.length !== 5) return fallback;
-  const getNum = (idx: number): number => {
-    const val: unknown = raw[idx];
-    return typeof val === 'number' && Number.isFinite(val) ? val : (fallback[idx] ?? 0);
-  };
-  return [getNum(0), getNum(1), getNum(2), getNum(3), getNum(4)];
+function toVectorN(raw: unknown, fallback: VectorN): VectorN {
+  if (!Array.isArray(raw)) return fallback;
+  if (raw.length !== FEATURE_DIM && raw.length !== 7 && raw.length !== 5) return fallback;
+  return Array.from({ length: FEATURE_DIM }, (_, idx) => {
+    if (idx < raw.length) {
+      const val: unknown = raw[idx];
+      return typeof val === 'number' && Number.isFinite(val) ? val : (fallback[idx] ?? 0);
+    }
+    return 0;
+  });
 }
 
 function sanitizeOutcomeSummary(raw: unknown): LinUcbOutcomeSummary | null {
@@ -225,8 +236,8 @@ function serializeLinUcbDoc(
   for (const recipe of AERIS_T2_RECIPES) {
     const arm = state.arms[recipe.id];
     arms[recipe.id] = {
-      aFlat: flattenMatrix5x5(arm.a),
-      b: [arm.b[0], arm.b[1], arm.b[2], arm.b[3], arm.b[4]],
+      aFlat: flattenMatrix(arm.a),
+      b: arm.b.slice(0, FEATURE_DIM),
       pulls: arm.pulls,
       totalReward: arm.totalReward,
     };
@@ -260,8 +271,8 @@ function deserializeLinUcbDoc(raw: unknown): {
     if (!src) continue;
     const defArm = base.arms[recipe.id];
     nextArms[recipe.id] = {
-      a: unflattenMatrix5x5(src.aFlat, defArm.a),
-      b: toVector5(src.b, defArm.b),
+      a: unflattenMatrix(src.aFlat, defArm.a),
+      b: toVectorN(src.b, defArm.b),
       pulls: typeof src.pulls === 'number' && Number.isFinite(src.pulls) ? Math.max(0, src.pulls) : 0,
       totalReward:
         typeof src.totalReward === 'number' && Number.isFinite(src.totalReward)
@@ -283,7 +294,6 @@ function deserializeLinUcbDoc(raw: unknown): {
 }
 
 function saveLocalLinUcb(
-  uid: string | null,
   deviceId: string,
   state: LinUcbState,
   summary: LinUcbOutcomeSummary | null,
@@ -294,7 +304,7 @@ function saveLocalLinUcb(
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(
-      buildStorageKey(uid, deviceId),
+      buildStorageKey(deviceId),
       JSON.stringify(
         serializeLinUcbDoc(state, summary, history, autoPilotEnabled, lastAutoAppliedAt),
       ),
@@ -304,7 +314,7 @@ function saveLocalLinUcb(
   }
 }
 
-function loadLocalLinUcb(uid: string | null, deviceId: string): {
+function loadLocalLinUcb(deviceId: string): {
   state: LinUcbState;
   lastOutcomeSummary: LinUcbOutcomeSummary | null;
   learningHistory: LinUcbLearningEntry[];
@@ -320,7 +330,7 @@ function loadLocalLinUcb(uid: string | null, deviceId: string): {
   };
   if (typeof window === 'undefined') return empty;
   try {
-    const raw = window.localStorage.getItem(buildStorageKey(uid, deviceId));
+    const raw = window.localStorage.getItem(buildStorageKey(deviceId));
     if (!raw) return empty;
     const parsed: unknown = JSON.parse(raw);
     return deserializeLinUcbDoc(parsed) ?? empty;
@@ -330,7 +340,6 @@ function loadLocalLinUcb(uid: string | null, deviceId: string): {
 }
 
 async function syncLinUcbToFirestore(
-  uid: string,
   deviceId: string,
   state: LinUcbState,
   summary: LinUcbOutcomeSummary | null,
@@ -343,7 +352,7 @@ async function syncLinUcbToFirestore(
     if (!db) return;
     const { doc, setDoc } = await import('firebase/firestore');
     await setDoc(
-      doc(db, 'users', uid, 'ml', deviceId),
+      doc(db, 'devices', deviceId, 'shared', 'ml'),
       serializeLinUcbDoc(state, summary, history, autoPilotEnabled, lastAutoAppliedAt),
       { merge: true },
     );
@@ -380,36 +389,52 @@ export interface UseLinUcbResult {
   readonly anomalyAlert: LinUcbAnomalyAlert | null;
   readonly autoPilotEnabled: boolean;
   readonly lastAutoAppliedAt: string | null;
+  readonly co2DeltaPpmPerMin: number;
+  readonly tempDeltaCPerMin: number;
+  readonly recentAvgReward: number | null;
+  readonly rewardDeltaVsBaselinePct: number | null;
+  readonly predictiveSummary: PredictiveAnalyticsSummary;
   readonly setAutoPilotEnabled: (enabled: boolean) => void;
   readonly dismissAnomalyAlert: () => void;
   readonly recordCycleOutcome: (co2DropPpm?: number) => number;
   readonly resetModel: () => void;
 }
 
-export function useLinUcb(deviceId: string | null): UseLinUcbResult {
+export function useLinUcb(
+  deviceId: string | null,
+  options?: { readonly enableSideEffects?: boolean },
+): UseLinUcbResult {
+  const enableSideEffects = options?.enableSideEffects ?? true;
   const cleanDeviceId = deviceId?.trim() || 'default';
   const uid = useAuthStore((s) => s.user?.uid ?? null);
   const env = useLiveStore((s) => s.environment.data);
+  const cell01Data = useLiveStore((s) => s.cell_01.data);
+  const cell02Data = useLiveStore((s) => s.cell_02.data);
+  const pressureData = useLiveStore((s) => s.pressure.data);
+  const co2Series = useLiveStore((s) => s.series.co2);
+  const cell01TempSeries = useLiveStore((s) => s.series.cell01Temp);
+  const cell02TempSeries = useLiveStore((s) => s.series.cell02Temp);
   const deviceOnline = useLiveStore((s) => s.deviceOnline);
   const mqttClientConnected = useLiveStore((s) => s.mqttClientConnected);
   const systemPhase = useLiveStore((s) => s.system.data?.phase_summary);
+  const phaseDetail = useLiveStore((s) => s.system.data?.phase_detail);
   const cell01Phase = useLiveStore((s) => s.cell_01.data?.phase);
   const activePhase: Phase = systemPhase ?? cell01Phase ?? 'unknown';
 
   const [modelState, setModelState] = useState<LinUcbState>(
-    () => loadLocalLinUcb(uid, cleanDeviceId).state,
+    () => loadLocalLinUcb(cleanDeviceId).state,
   );
   const [lastOutcomeSummary, setLastOutcomeSummary] = useState<LinUcbOutcomeSummary | null>(
-    () => loadLocalLinUcb(uid, cleanDeviceId).lastOutcomeSummary,
+    () => loadLocalLinUcb(cleanDeviceId).lastOutcomeSummary,
   );
   const [learningHistory, setLearningHistory] = useState<LinUcbLearningEntry[]>(
-    () => loadLocalLinUcb(uid, cleanDeviceId).learningHistory,
+    () => loadLocalLinUcb(cleanDeviceId).learningHistory,
   );
   const [autoPilotEnabled, setAutoPilotState] = useState<boolean>(
-    () => loadLocalLinUcb(uid, cleanDeviceId).autoPilotEnabled,
+    () => loadLocalLinUcb(cleanDeviceId).autoPilotEnabled,
   );
   const [lastAutoAppliedAt, setLastAutoAppliedAt] = useState<string | null>(
-    () => loadLocalLinUcb(uid, cleanDeviceId).lastAutoAppliedAt,
+    () => loadLocalLinUcb(cleanDeviceId).lastAutoAppliedAt,
   );
   const [anomalyAlert, setAnomalyAlert] = useState<LinUcbAnomalyAlert | null>(null);
   const [autoLearnedNonce, setAutoLearnedNonce] = useState(0);
@@ -420,10 +445,45 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
     fetchedAtMs: Date.now(),
   }));
 
-  const absorbStartRef = useRef<{ co2Ppm: number; startedAtMs: number } | null>(null);
+  const absorbStartRef = useRef<{
+    co2Ppm: number;
+    startedAtMs: number;
+    recipe: AerisRecipe;
+    context: LinUcbContextInput;
+  } | null>(null);
+  const lastSampleKeyRef = useRef<string>('');
   const prevPhaseRef = useRef<Phase>(activePhase);
   const lastLearnedCycleTsRef = useRef<string | null>(null);
   const lastAutoAppliedCycleKeyRef = useRef<string | null>(null);
+  const wasDeviceOfflineRef = useRef<boolean>(false);
+  const prevTelemetryRef = useRef<{ co2Ppm: number; tempC: number; tsMs: number } | null>(null);
+  const noiseFilterRef = useRef<{
+    co2Win: number[];
+    co2Ewma: number | null;
+    tempWin: number[];
+    tempEwma: number | null;
+    rhWin: number[];
+    rhEwma: number | null;
+    u1Win: number[];
+    u1Ewma: number | null;
+    u2Win: number[];
+    u2Ewma: number | null;
+  }>({
+    co2Win: [],
+    co2Ewma: null,
+    tempWin: [],
+    tempEwma: null,
+    rhWin: [],
+    rhEwma: null,
+    u1Win: [],
+    u1Ewma: null,
+    u2Win: [],
+    u2Ewma: null,
+  });
+  const trendRef = useRef<{ co2DeltaPpmPerMin: number; tempDeltaCPerMin: number }>({
+    co2DeltaPpmPerMin: 0,
+    tempDeltaCPerMin: 0,
+  });
 
   // Muat cuaca lokal saat mount dan refresh tiap 15 menit
   useEffect(() => {
@@ -443,20 +503,33 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
     };
   }, []);
 
-  // Sinkronkan model LinUCB per uid + deviceId dengan localStorage dan Cloud Firestore
+  // Pulihkan state Auto-Pilot & pembelajaran saat IoT kembali online setelah mati listrik
   useEffect(() => {
-    const local = loadLocalLinUcb(uid, cleanDeviceId);
+    if (deviceOnline === false) {
+      wasDeviceOfflineRef.current = true;
+      absorbStartRef.current = null;
+    } else if (deviceOnline === true && wasDeviceOfflineRef.current) {
+      wasDeviceOfflineRef.current = false;
+      absorbStartRef.current = null;
+      lastAutoAppliedCycleKeyRef.current = null;
+      writeLastAutoAppliedCycleKey(cleanDeviceId, null);
+    }
+  }, [deviceOnline, cleanDeviceId]);
+
+  // Sinkronkan model LinUCB per deviceId dengan localStorage dan Cloud Firestore
+  useEffect(() => {
+    const local = loadLocalLinUcb(cleanDeviceId);
     setModelState(local.state);
     setLastOutcomeSummary(local.lastOutcomeSummary);
     setLearningHistory(local.learningHistory);
     setAutoPilotState(local.autoPilotEnabled);
     setLastAutoAppliedAt(local.lastAutoAppliedAt);
     setAnomalyAlert(null);
+    setAutoLearnedNonce(0);
     absorbStartRef.current = null;
     prevPhaseRef.current = 'unknown';
     lastLearnedCycleTsRef.current = null;
-    lastAutoAppliedCycleKeyRef.current = null;
-    writeLastAutoAppliedCycleKey(cleanDeviceId, null);
+    lastAutoAppliedCycleKeyRef.current = readLastAutoAppliedCycleKey(cleanDeviceId);
 
     if (!uid || !deviceId?.trim()) return;
 
@@ -471,7 +544,7 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
         const { doc, onSnapshot } = await import('firebase/firestore');
         if (isAborted()) return;
 
-        const docRef = doc(db, 'users', uid, 'ml', cleanDeviceId);
+        const docRef = doc(db, 'devices', cleanDeviceId, 'shared', 'ml');
         const unsub = onSnapshot(
           docRef,
           (snap) => {
@@ -481,7 +554,6 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
             const cloudDoc = deserializeLinUcbDoc(rawData);
             if (!cloudDoc) return;
             saveLocalLinUcb(
-              uid,
               cleanDeviceId,
               cloudDoc.state,
               cloudDoc.lastOutcomeSummary,
@@ -520,24 +592,153 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
   }, [uid, cleanDeviceId, deviceId]);
 
   const contextInput = useMemo<LinUcbContextInput>(() => {
-    const tempC =
+    const rawTempC =
       env?.dht_valid && env.temperature_c !== null && Number.isFinite(env.temperature_c)
         ? env.temperature_c
         : weather.tempC;
-    const rhPct =
+    const rawRhPct =
       env?.dht_valid && env.humidity_rh !== null && Number.isFinite(env.humidity_rh)
         ? env.humidity_rh
         : weather.rhPct;
-    const co2Ppm =
+    const rawCo2Ppm =
       env?.co2_valid && env.co2_ppm !== null && Number.isFinite(env.co2_ppm)
         ? env.co2_ppm
         : 420;
-    return { tempC, rhPct, co2Ppm };
-  }, [env, weather]);
+
+    const nf = noiseFilterRef.current;
+    const sampleKey = `${env?.ts ?? ''}|${cell01Data?.ts ?? ''}|${cell02Data?.ts ?? ''}`;
+    const isNewSample = sampleKey !== lastSampleKeyRef.current;
+    if (isNewSample) {
+      lastSampleKeyRef.current = sampleKey;
+    }
+
+    const tempFiltered = isNewSample
+      ? smoothTelemetrySample(nf.tempWin, nf.tempEwma, rawTempC)
+      : { nextWindow: nf.tempWin, smoothed: nf.tempEwma ?? rawTempC };
+    nf.tempWin = tempFiltered.nextWindow;
+    nf.tempEwma = tempFiltered.smoothed;
+
+    const rhFiltered = isNewSample
+      ? smoothTelemetrySample(nf.rhWin, nf.rhEwma, rawRhPct)
+      : { nextWindow: nf.rhWin, smoothed: nf.rhEwma ?? rawRhPct };
+    nf.rhWin = rhFiltered.nextWindow;
+    nf.rhEwma = rhFiltered.smoothed;
+
+    const co2Filtered = isNewSample
+      ? smoothTelemetrySample(nf.co2Win, nf.co2Ewma, rawCo2Ppm)
+      : { nextWindow: nf.co2Win, smoothed: nf.co2Ewma ?? rawCo2Ppm };
+    nf.co2Win = co2Filtered.nextWindow;
+    nf.co2Ewma = co2Filtered.smoothed;
+
+    const tempC = tempFiltered.smoothed;
+    const rhPct = rhFiltered.smoothed;
+    const co2Ppm = co2Filtered.smoothed;
+
+    const sampleMs = env?.ts ? Date.parse(env.ts) : Number.NaN;
+    if (!Number.isNaN(sampleMs)) {
+      const prev = prevTelemetryRef.current;
+      if (prev && sampleMs > prev.tsMs) {
+        const dtMin = (sampleMs - prev.tsMs) / 60_000;
+        if (dtMin >= 0.05) {
+          const rawCo2Delta = (co2Ppm - prev.co2Ppm) / dtMin;
+          const rawTempDelta = (tempC - prev.tempC) / dtMin;
+          trendRef.current = {
+            co2DeltaPpmPerMin: Number(Math.max(-40, Math.min(40, rawCo2Delta)).toFixed(2)),
+            tempDeltaCPerMin: Number(Math.max(-4, Math.min(4, rawTempDelta)).toFixed(2)),
+          };
+          prevTelemetryRef.current = { co2Ppm, tempC, tsMs: sampleMs };
+        }
+      } else if (!prev) {
+        prevTelemetryRef.current = { co2Ppm, tempC, tsMs: sampleMs };
+      }
+    }
+
+    const rawUnit1TempC =
+      cell01Data?.sensor_status === 'valid' &&
+      cell01Data.temperature_c !== null &&
+      Number.isFinite(cell01Data.temperature_c)
+        ? cell01Data.temperature_c
+        : null;
+    const rawUnit2TempC =
+      cell02Data?.sensor_status === 'valid' &&
+      cell02Data.temperature_c !== null &&
+      Number.isFinite(cell02Data.temperature_c)
+        ? cell02Data.temperature_c
+        : null;
+
+    let unit1TempC: number | null = null;
+    if (rawUnit1TempC !== null) {
+      const u1Filtered = isNewSample
+        ? smoothTelemetrySample(nf.u1Win, nf.u1Ewma, rawUnit1TempC)
+        : { nextWindow: nf.u1Win, smoothed: nf.u1Ewma ?? rawUnit1TempC };
+      nf.u1Win = u1Filtered.nextWindow;
+      nf.u1Ewma = u1Filtered.smoothed;
+      unit1TempC = u1Filtered.smoothed;
+    }
+
+    let unit2TempC: number | null = null;
+    if (rawUnit2TempC !== null) {
+      const u2Filtered = isNewSample
+        ? smoothTelemetrySample(nf.u2Win, nf.u2Ewma, rawUnit2TempC)
+        : { nextWindow: nf.u2Win, smoothed: nf.u2Ewma ?? rawUnit2TempC };
+      nf.u2Win = u2Filtered.nextWindow;
+      nf.u2Ewma = u2Filtered.smoothed;
+      unit2TempC = u2Filtered.smoothed;
+    }
+
+    return {
+      tempC,
+      rhPct,
+      co2Ppm,
+      unit1TempC,
+      unit2TempC,
+      activePhase,
+      co2DeltaPpmPerMin: trendRef.current.co2DeltaPpmPerMin,
+      tempDeltaCPerMin: trendRef.current.tempDeltaCPerMin,
+    };
+  }, [env, weather, cell01Data, cell02Data, activePhase]);
 
   const recommendation = useMemo(
     () => recommendRecipe(modelState, contextInput),
     [modelState, contextInput],
+  );
+
+  const predictiveSummary = useMemo(
+    () =>
+      buildPredictiveAnalyticsSummary({
+        cell01Buf: cell01TempSeries,
+        cell02Buf: cell02TempSeries,
+        co2Buf: co2Series,
+        unit1TempC: contextInput.unit1TempC ?? null,
+        unit2TempC: contextInput.unit2TempC ?? null,
+        co2Ppm: contextInput.co2Ppm,
+        co2DeltaPpmPerMin: contextInput.co2DeltaPpmPerMin ?? 0,
+        activePhase,
+        sensorValidity: {
+          deviceOnline: deviceOnline === true,
+          co2Valid: env?.co2_valid ?? false,
+          dhtValid: env?.dht_valid ?? false,
+          unit1Valid: cell01Data?.sensor_status === 'valid',
+          unit2Valid:
+            cell02Data?.sensor_status === 'valid' || cell02Data?.sensor_status === 'not_installed',
+          pressureValid:
+            pressureData?.sensor_status === 'valid' ||
+            pressureData?.sensor_status === 'not_installed',
+        },
+      }),
+    [
+      cell01TempSeries,
+      cell02TempSeries,
+      co2Series,
+      contextInput,
+      activePhase,
+      deviceOnline,
+      env?.co2_valid,
+      env?.dht_valid,
+      cell01Data?.sensor_status,
+      cell02Data?.sensor_status,
+      pressureData?.sensor_status,
+    ],
   );
 
   const totalCycles = useMemo(
@@ -551,21 +752,26 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
   }, [recommendation]);
 
   const commitOutcome = useCallback(
-    (co2DropPpm: number, mode: 'auto' | 'simulated'): number => {
-      const chosen = recommendation.bestRecipe;
-      const rewardScore = computeProxyReward(chosen, co2DropPpm);
+    (
+      co2DropPpm: number,
+      mode: 'auto' | 'simulated',
+      overrideRecipe?: AerisRecipe,
+      overrideContext?: LinUcbContextInput,
+    ): number => {
+      const chosen = overrideRecipe ?? recommendation.bestRecipe;
+      const evalContext = overrideContext ?? contextInput;
+      const rewardScore = computeProxyReward(chosen, co2DropPpm, evalContext);
       const armPulls = modelState.arms[chosen.id].pulls;
-      const predictedReward = evaluateRecipeExpectedReward(modelState, chosen.id, contextInput);
-      const isAnomaly = armPulls >= 2 && predictedReward - rewardScore > 1.8;
+      const predictedReward = evaluateRecipeExpectedReward(modelState, chosen.id, evalContext);
+      const isAnomaly = armPulls >= 2 && predictedReward - rewardScore > 0.38;
       const learningWeight = isAnomaly ? 0.25 : 1;
 
       const nextState = updateLinUcbModel(
         modelState,
         chosen.id,
-        contextInput,
+        evalContext,
         co2DropPpm,
-        0.58,
-        0.96,
+        LINUCB_GAMMA,
         learningWeight,
       );
       const nowIso = new Date().toISOString();
@@ -604,7 +810,6 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
         setAnomalyAlert(null);
       }
       saveLocalLinUcb(
-        uid,
         cleanDeviceId,
         nextState,
         summary,
@@ -614,7 +819,6 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
       );
       if (uid && deviceId?.trim()) {
         void syncLinUcbToFirestore(
-          uid,
           cleanDeviceId,
           nextState,
           summary,
@@ -655,6 +859,7 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
 
   // Pembelajaran otomatis saat fase Absorb ('capture') selesai menuju fase berikutnya
   useEffect(() => {
+    if (!enableSideEffects) return;
     const prevPhase = prevPhaseRef.current;
     prevPhaseRef.current = activePhase;
 
@@ -670,6 +875,8 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
         absorbStartRef.current = {
           co2Ppm: validCo2,
           startedAtMs: Date.now(),
+          recipe: recommendation.bestRecipe,
+          context: contextInput,
         };
       }
       return;
@@ -692,7 +899,7 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
       ) {
         lastLearnedCycleTsRef.current = cycleTs;
         const dropPpm = Math.max(0, Number((started.co2Ppm - validCo2).toFixed(1)));
-        commitOutcome(dropPpm, 'auto');
+        commitOutcome(dropPpm, 'auto', started.recipe, started.context);
       }
       return;
     }
@@ -700,16 +907,38 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
     if (activePhase === 'idle' || activePhase === 'fault' || activePhase === 'unknown') {
       absorbStartRef.current = null;
     }
-  }, [activePhase, env, deviceId, commitOutcome]);
+  }, [enableSideEffects, activePhase, env, deviceId, commitOutcome, recommendation.bestRecipe, contextInput]);
 
-  // Full Auto-Pilot: kirim resep rekomendasi secara otomatis satu kali per siklus baru / selesai auto-learn
+  // Full Auto-Pilot: hanya kirim parameter resep saat siklus aktif berlangsung (tidak pernah saat IDLE)
   useEffect(() => {
-    if (!autoPilotEnabled || deviceOnline !== true || !mqttClientConnected || !deviceId?.trim()) {
+    if (
+      !enableSideEffects ||
+      !autoPilotEnabled ||
+      deviceOnline !== true ||
+      !mqttClientConnected ||
+      !deviceId?.trim()
+    ) {
+      return;
+    }
+
+    if (
+      phaseDetail === 'idle' ||
+      activePhase === 'idle' ||
+      activePhase === 'unknown' ||
+      activePhase === 'fault'
+    ) {
       return;
     }
 
     const isCycleTrigger = activePhase === 'capture' || autoLearnedNonce > 0;
     if (!isCycleTrigger) return;
+
+    if (lastAutoAppliedAt) {
+      const lastMs = Date.parse(lastAutoAppliedAt);
+      if (!Number.isNaN(lastMs) && Date.now() - lastMs < AUTO_PILOT_MIN_INTERVAL_MS) {
+        return;
+      }
+    }
 
     const cycleKey = `${cleanDeviceId}:${activePhase}:${String(autoLearnedNonce)}`;
     if (
@@ -732,7 +961,6 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
         const appliedAt = new Date().toISOString();
         setLastAutoAppliedAt(appliedAt);
         saveLocalLinUcb(
-          uid,
           cleanDeviceId,
           modelState,
           lastOutcomeSummary,
@@ -742,7 +970,6 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
         );
         if (uid) {
           void syncLinUcbToFirestore(
-            uid,
             cleanDeviceId,
             modelState,
             lastOutcomeSummary,
@@ -762,13 +989,16 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
         }
       });
   }, [
+    enableSideEffects,
     autoPilotEnabled,
     deviceOnline,
     mqttClientConnected,
     deviceId,
     cleanDeviceId,
     activePhase,
+    phaseDetail,
     autoLearnedNonce,
+    lastAutoAppliedAt,
     recommendation,
     uid,
     modelState,
@@ -784,7 +1014,6 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
         writeLastAutoAppliedCycleKey(cleanDeviceId, null);
       }
       saveLocalLinUcb(
-        uid,
         cleanDeviceId,
         modelState,
         lastOutcomeSummary,
@@ -794,7 +1023,6 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
       );
       if (uid && deviceId?.trim()) {
         void syncLinUcbToFirestore(
-          uid,
           cleanDeviceId,
           modelState,
           lastOutcomeSummary,
@@ -825,14 +1053,14 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
     setLastOutcomeSummary(null);
     setLearningHistory([]);
     setAnomalyAlert(null);
+    setAutoLearnedNonce(0);
     absorbStartRef.current = null;
     lastLearnedCycleTsRef.current = null;
     lastAutoAppliedCycleKeyRef.current = null;
     writeLastAutoAppliedCycleKey(cleanDeviceId, null);
-    saveLocalLinUcb(uid, cleanDeviceId, fresh, null, [], autoPilotEnabled, lastAutoAppliedAt);
+    saveLocalLinUcb(cleanDeviceId, fresh, null, [], autoPilotEnabled, lastAutoAppliedAt);
     if (uid && deviceId?.trim()) {
       void syncLinUcbToFirestore(
-        uid,
         cleanDeviceId,
         fresh,
         null,
@@ -860,6 +1088,26 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
     return best ? best.recipeName : null;
   }, [learningHistory]);
 
+  const { recentAvgReward, rewardDeltaVsBaselinePct } = useMemo(() => {
+    if (learningHistory.length === 0) {
+      return { recentAvgReward: null, rewardDeltaVsBaselinePct: null };
+    }
+    const recentSlice = learningHistory.slice(-5);
+    const recentAvg =
+      recentSlice.reduce((acc, entry) => acc + entry.rewardScore, 0) / recentSlice.length;
+    const baselineSlice = learningHistory.slice(0, Math.min(3, learningHistory.length));
+    const baselineAvg =
+      learningHistory.length >= 4
+        ? baselineSlice.reduce((acc, entry) => acc + entry.rewardScore, 0) / baselineSlice.length
+        : 0.5;
+    const deltaPct =
+      baselineAvg > 0.05 ? ((recentAvg - baselineAvg) / baselineAvg) * 100 : 0;
+    return {
+      recentAvgReward: Number(recentAvg.toFixed(2)),
+      rewardDeltaVsBaselinePct: Number(deltaPct.toFixed(1)),
+    };
+  }, [learningHistory]);
+
   return {
     recommendation,
     weather,
@@ -873,6 +1121,11 @@ export function useLinUcb(deviceId: string | null): UseLinUcbResult {
     anomalyAlert,
     autoPilotEnabled,
     lastAutoAppliedAt,
+    co2DeltaPpmPerMin: contextInput.co2DeltaPpmPerMin ?? 0,
+    tempDeltaCPerMin: contextInput.tempDeltaCPerMin ?? 0,
+    recentAvgReward,
+    rewardDeltaVsBaselinePct,
+    predictiveSummary,
     setAutoPilotEnabled,
     dismissAnomalyAlert,
     recordCycleOutcome,

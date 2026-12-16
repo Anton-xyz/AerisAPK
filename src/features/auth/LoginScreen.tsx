@@ -1,8 +1,13 @@
-import { TriangleAlert } from 'lucide-react';
+import { ArrowLeft, TriangleAlert } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useAuthStore } from '@/data/authStore';
 import { ErrorState } from '@/design';
 
-export function LoginScreen() {
+export interface LoginScreenProps {
+  backTo?: string;
+}
+
+export function LoginScreen({ backTo = '/' }: LoginScreenProps) {
   const configured = useAuthStore((s) => s.configured);
   const submitting = useAuthStore((s) => s.submitting);
   const error = useAuthStore((s) => s.error);
@@ -74,6 +79,14 @@ export function LoginScreen() {
                 />
                 <span>{submitting ? 'Menghubungkan...' : 'Masuk dengan Google'}</span>
               </button>
+
+              <Link
+                to={backTo}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-[8px] border border-outline-nav px-4 py-2.5 text-12 font-medium text-nav-active-label hover:text-on-surface hover:border-borderHi transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                <span>Kembali ke Dashboard</span>
+              </Link>
             </div>
           )}
         </div>

@@ -16,6 +16,7 @@ import { useBackOverlayStore } from '@/data/backOverlayStore';
 import { useDeviceStore } from '@/data/deviceStore';
 import { useLiveStore } from '@/data/liveStore';
 import { DemoBanner, PageTransition } from '@/design';
+import { FloatingChatWidget } from '@/features/assistant/FloatingChatWidget';
 
 export interface AppShellProps {
   children: ReactNode;
@@ -55,7 +56,19 @@ export function AppShell({ children }: AppShellProps) {
   const [deviceMenuOpen, setDeviceMenuOpen] = useState(false);
   const deviceMenuRef = useRef<HTMLDivElement | null>(null);
   const [exitToast, setExitToast] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const onChatOpen = (e: Event) => {
+      const custom = e as CustomEvent<boolean>;
+      setChatOpen(custom.detail);
+    };
+    window.addEventListener('aeris-chat-open', onChatOpen);
+    return () => {
+      window.removeEventListener('aeris-chat-open', onChatOpen);
+    };
+  }, []);
   const [isMorphing, setIsMorphing] = useState(false);
   const lastBackPressRef = useRef<number>(0);
   const prevTabIndexRef = useRef<number>(activeTabIndex);
@@ -123,6 +136,7 @@ export function AppShell({ children }: AppShellProps) {
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
 
+    let cancelled = false;
     let handle: { remove: () => Promise<void> } | null = null;
     void CapApp.addListener('backButton', () => {
       if (useBackOverlayStore.getState().tryCloseTop()) {
@@ -143,10 +157,15 @@ export function AppShell({ children }: AppShellProps) {
         }, 2000);
       }
     }).then((h) => {
-      handle = h;
+      if (cancelled) {
+        void h.remove();
+      } else {
+        handle = h;
+      }
     });
 
     return () => {
+      cancelled = true;
       if (handle) {
         void handle.remove();
       }
@@ -304,7 +323,11 @@ export function AppShell({ children }: AppShellProps) {
         </div>
       ) : null}
 
-      <div className="fixed bottom-4 inset-x-0 z-40 flex justify-center px-3 sm:px-4 pb-[env(safe-area-inset-bottom)] pointer-events-none">
+      <div
+        className={`fixed bottom-4 inset-x-0 z-40 justify-center px-3 sm:px-4 pb-[env(safe-area-inset-bottom)] pointer-events-none ${
+          chatOpen ? 'hidden md:flex' : 'flex'
+        }`}
+      >
         <nav
           aria-label="Navigasi utama"
           className="pointer-events-auto relative overflow-hidden w-full max-w-[calc(100vw-24px)] sm:max-w-md rounded-full p-1.5 aeris-liquid-glass-dock"
@@ -354,6 +377,8 @@ export function AppShell({ children }: AppShellProps) {
           </div>
         </nav>
       </div>
+
+      <FloatingChatWidget />
     </div>
   );
 }

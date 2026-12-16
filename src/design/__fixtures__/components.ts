@@ -15,9 +15,9 @@ export const METRIC_FIXTURES: MetricFixture[] = [
   {
     id: 'co2-normal',
     label: 'CO₂ Udara',
-    value: 612,
+    value: 61.2,
     unit: 'ppm',
-    decimals: 0,
+    decimals: 1,
     freshness: 'fresh',
   },
   {
@@ -50,7 +50,7 @@ export const METRIC_FIXTURES: MetricFixture[] = [
     label: 'CO₂ Keluar',
     value: null,
     unit: 'ppm',
-    decimals: 0,
+    decimals: 1,
     freshness: 'fresh',
   },
 ];
@@ -105,9 +105,9 @@ export const WIDGET_CARD_FIXTURES: WidgetCardFixture[] = [
   {
     id: 'w-fresh',
     label: 'CO₂ (Fresh)',
-    value: 584,
+    value: 58.4,
     unit: 'ppm',
-    decimals: 0,
+    decimals: 1,
     status: 'fresh',
     subtitle: 'Sensor aktif',
   },
@@ -164,7 +164,7 @@ export const WIDGET_CARD_FIXTURES: WidgetCardFixture[] = [
     label: 'Data Kosong',
     value: null,
     unit: 'ppm',
-    decimals: 0,
+    decimals: 1,
     status: 'fresh',
     statusLabel: 'Kosong',
     subtitle: 'Menunggu sampel pertama',

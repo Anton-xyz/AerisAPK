@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "917720604685",
+    "firebase_url": "https://aeris-id-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "aeris-id",
+    "storage_bucket": "aeris-id.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:917720604685:android:dcc36bf3a1f7bf3d4e3544",
+        "android_client_info": {
+          "package_name": "id.aeris.dashboard"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "917720604685-4an1s0f298chkoq3p1fh2vpf7m08ps99.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "id.aeris.dashboard",
+            "certificate_hash": "895380115d5f9c4cc2938f8412aa934d5ddf794c"
+          }
+        },
+        {
+          "client_id": "917720604685-f2uildfc56vot20334qpbo4onvcif9k0.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDSGkXrjVZi77NtM5w4eynNcwSA4R79syE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "917720604685-f2uildfc56vot20334qpbo4onvcif9k0.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -44,8 +44,8 @@ export const TrendArea = memo(function TrendArea({
     const width = Math.max(host.clientWidth, 180);
 
     const areaFill: uPlot.Series.Fill = (u) => {
-      const top = u.bbox?.top;
-      const bboxH = u.bbox?.height;
+      const top = u.bbox.top;
+      const bboxH = u.bbox.height;
       if (!Number.isFinite(top) || !Number.isFinite(bboxH) || bboxH <= 0) {
         return 'rgba(37, 99, 235, 0.22)';
       }

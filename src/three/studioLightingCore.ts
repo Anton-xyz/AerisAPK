@@ -8,12 +8,13 @@ export interface StudioLightingOptions {
 }
 
 export const DEFAULT_STUDIO_LIGHTING: StudioLightingOptions = {
-  exposure: 1.15,
-  envMapIntensity: 1.2,
-  keyLightIntensity: 2.0,
+  exposure: 1.2,
+  envMapIntensity: 1.35,
+  keyLightIntensity: 2.1,
 };
 
 export interface StudioLightingRig {
+  ambientLight: THREE.AmbientLight;
   keyLight: THREE.DirectionalLight;
   fillLight: THREE.DirectionalLight;
   rimLight: THREE.DirectionalLight;
@@ -32,7 +33,13 @@ export function applyEnvMapIntensity(root: THREE.Object3D, intensity: number): v
           mat instanceof THREE.MeshStandardMaterial ||
           mat instanceof THREE.MeshPhysicalMaterial
         ) {
-          mat.envMapIntensity = intensity;
+          if (mat.metalness > 0.75) {
+            mat.metalness = 0.65;
+          }
+          if (mat.roughness < 0.25) {
+            mat.roughness = 0.25;
+          }
+          mat.envMapIntensity = Math.max(intensity, 1.4);
           mat.needsUpdate = true;
         }
       }
@@ -58,24 +65,28 @@ export function createStudioLighting(
 
   scene.environment = envTarget.texture;
 
+  // Ambient light: mencegah bagian dalam/bawah menjadi hitam pekat saat mode Urai
+  const ambientLight = new THREE.AmbientLight(0xf0f4ff, 0.45);
+
   // Key light: netral dari depan-atas
   const keyLight = new THREE.DirectionalLight(0xffffff, options.keyLightIntensity);
   keyLight.position.set(2.2, 4.0, 3.0);
 
-  // Fill light: lemah dari samping
-  const fillLight = new THREE.DirectionalLight(0xeef0ff, 0.45);
-  fillLight.position.set(-3.2, 1.2, 1.4);
+  // Fill light: menerangi sisi berlawanan dan komponen interior saat terurai
+  const fillLight = new THREE.DirectionalLight(0xeef0ff, 0.85);
+  fillLight.position.set(-3.2, 0.8, 2.2);
 
-  // Rim light: violet-300 (#A9ABFF) lemah dari belakang
-  const rimLight = new THREE.DirectionalLight(0xa9abff, 0.7);
+  // Rim light: aksen halus dari belakang
+  const rimLight = new THREE.DirectionalLight(0xa9abff, 0.75);
   rimLight.position.set(-1.5, 2.4, -3.5);
 
-  // Hemisphere fill: lembut atas-bawah agar lekukan logam gelap tetap berdimensi
-  const hemiLight = new THREE.HemisphereLight(0xeef2ff, 0x0a0b0e, 0.35);
+  // Hemisphere fill: atas-bawah agar sisi bawah komponen yang terurai tetap terang
+  const hemiLight = new THREE.HemisphereLight(0xeef2ff, 0x2a3040, 0.6);
 
-  scene.add(keyLight, fillLight, rimLight, hemiLight);
+  scene.add(ambientLight, keyLight, fillLight, rimLight, hemiLight);
 
   return {
+    ambientLight,
     keyLight,
     fillLight,
     rimLight,
@@ -87,7 +98,8 @@ export function createStudioLighting(
     },
     dispose() {
       scene.environment = null;
-      scene.remove(keyLight, fillLight, rimLight, hemiLight);
+      scene.remove(ambientLight, keyLight, fillLight, rimLight, hemiLight);
+      ambientLight.dispose();
       keyLight.dispose();
       fillLight.dispose();
       rimLight.dispose();

@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { ContactShadows, Html, OrbitControls } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
 import { evaluateDeviceStatus, evaluateFreshness, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
-import { usePreferencesStore } from '@/data/preferencesStore';
 import { StatusPill } from '@/design';
 import { COLORS } from '@/design/tokens';
 import { extractCellNumber, resolvePartInfo, type PartInfo } from '@/features/cells/parts';
@@ -17,7 +16,9 @@ import {
   loadOptimizedGlb,
 } from '@/three/modelLoader';
 import { StudioLighting } from '@/three/StudioLighting';
-import { ViewportShell } from '@/three/ViewportShell';
+import { applyEnvMapIntensity, DEFAULT_STUDIO_LIGHTING } from '@/three/studioLightingCore';
+import { ViewportShell, WebGLErrorBoundary } from '@/three/ViewportShell';
+import { isWebGLAvailable } from '@/three/webglSupport';
 
 const ALL_STRUCTURAL_KEYS = [
   'footplate',
@@ -33,17 +34,18 @@ const ALL_STRUCTURAL_KEYS = [
 
 const INITIAL_CAM_POS = new THREE.Vector3(0.85, 0.65, 1.05);
 const INITIAL_CAM_TARGET = new THREE.Vector3(0, 0.38, 0);
-
-function getHdDpr(lowQuality: boolean): number | [number, number] {
-  if (lowQuality) return 1;
-  const maxDpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 2, 2) : 2;
-  return [1.25, Math.max(1.25, maxDpr)];
-}
+const TOWER_DPR: [number, number] = [1, 1.5];
+const TOWER_GL_CONFIG = { antialias: true, powerPreference: 'high-performance' } as const;
+const TOWER_CAMERA_CONFIG = {
+  position: [INITIAL_CAM_POS.x, INITIAL_CAM_POS.y, INITIAL_CAM_POS.z] as [number, number, number],
+  fov: 38,
+  near: 0.05,
+  far: 40,
+};
 
 interface TowerSceneProps {
   isVisible: boolean;
   exploded: boolean;
-  lowQuality: boolean;
   resetSignal: number;
   selectedCell: number | null;
   selectedPart: PartInfo | null;
@@ -54,10 +56,9 @@ interface TowerSceneProps {
   onClearInvalidSelection: (maxActive: number) => void;
 }
 
-function TowerScene({
+const TowerScene = memo(function TowerScene({
   isVisible,
   exploded,
-  lowQuality,
   resetSignal,
   selectedCell,
   selectedPart,
@@ -82,49 +83,48 @@ function TowerScene({
   const [labelTopY, setLabelTopY] = useState<number>(1.0);
   const [ringY, setRingY] = useState<number | null>(null);
 
-  const nowMs = useNowMs();
   const cell01 = useLiveStore((s) => s.cell_01);
   const cell02 = useLiveStore((s) => s.cell_02);
   const env = useLiveStore((s) => s.environment);
-  const blowerMeasured = useLiveStore((s) => s.system.data?.blower_measured ?? 'unknown');
   const connOnline = useLiveStore((s) => s.deviceOnline);
   const lastUpdate = useLiveStore((s) => s.lastUpdate);
 
-  const devStatus = evaluateDeviceStatus({
-    connectionOnline: connOnline,
-    lastUpdateIso: lastUpdate,
-    fallbackTsIso: env.data?.ts ?? null,
-    nowMs,
-  });
-
-  const c1Freshness = evaluateFreshness({
-    tsIso: cell01.data?.ts ?? null,
-    nowMs,
-    deviceOnline: devStatus.online,
-    sensorStatus: cell01.data?.sensor_status,
-    invalidPayload: cell01.invalid,
-  });
-
-  const c2Freshness = evaluateFreshness({
-    tsIso: cell02.data?.ts ?? null,
-    nowMs,
-    deviceOnline: devStatus.online,
-    sensorStatus: cell02.data?.sensor_status,
-    invalidPayload: cell02.invalid,
-  });
-
-  const co2Fresh =
-    devStatus.online &&
-    env.data !== null &&
-    !env.invalid &&
-    env.data.co2_valid &&
-    env.data.co2_ppm !== null &&
-    evaluateFreshness({
-      tsIso: env.data.ts,
-      nowMs,
-      deviceOnline: devStatus.online,
-      invalidPayload: env.invalid,
-    }).state === 'fresh';
+  const { c1Freshness, c2Freshness, co2Fresh } = useMemo(() => {
+    const evalNowMs = Date.now();
+    const dev = evaluateDeviceStatus({
+      connectionOnline: connOnline,
+      lastUpdateIso: lastUpdate,
+      fallbackTsIso: env.data?.ts ?? null,
+      nowMs: evalNowMs,
+    });
+    const c1 = evaluateFreshness({
+      tsIso: cell01.data?.ts ?? null,
+      nowMs: evalNowMs,
+      deviceOnline: dev.online,
+      sensorStatus: cell01.data?.sensor_status,
+      invalidPayload: cell01.invalid,
+    });
+    const c2 = evaluateFreshness({
+      tsIso: cell02.data?.ts ?? null,
+      nowMs: evalNowMs,
+      deviceOnline: dev.online,
+      sensorStatus: cell02.data?.sensor_status,
+      invalidPayload: cell02.invalid,
+    });
+    const co2 =
+      dev.online &&
+      env.data !== null &&
+      !env.invalid &&
+      env.data.co2_valid &&
+      env.data.co2_ppm !== null &&
+      evaluateFreshness({
+        tsIso: env.data.ts,
+        nowMs: evalNowMs,
+        deviceOnline: dev.online,
+        invalidPayload: env.invalid,
+      }).state === 'fresh';
+    return { c1Freshness: c1, c2Freshness: c2, co2Fresh: co2 };
+  }, [connOnline, lastUpdate, env, cell01, cell02]);
 
   // Load & dispose aeris_m1.glb once
   useEffect(() => {
@@ -137,6 +137,7 @@ function TowerScene({
         return;
       }
       isolateMaterials(scene);
+      applyEnvMapIntensity(scene, DEFAULT_STUDIO_LIGHTING.envMapIntensity);
       applyTextureAnisotropy(scene, gl);
 
       const pristineMap = new Map<string, number>();
@@ -343,15 +344,7 @@ function TowerScene({
       }
     }
 
-    // 3. Crown fan rotation when blower_measured === 'on'
-    if (blowerMeasured === 'on') {
-      const fan = modelRoot.getObjectByName('crown_fan');
-      if (fan) {
-        fan.rotation.y += clampedDelta * 6.5;
-      }
-    }
-
-    // 4. Fault pulse
+    // 3. Fault pulse
     if (hasFault) {
       const pulse = 0.5 + 0.5 * Math.sin(state.clock.elapsedTime * 3.2);
       if (cell01.data?.phase === 'fault' && c1Freshness.state === 'fresh') {
@@ -425,17 +418,15 @@ function TowerScene({
         </Html>
       ) : null}
 
-      {!lowQuality ? (
-        <ContactShadows
-          position={[0, 0.001, 0]}
-          opacity={0.45}
-          scale={2.2}
-          blur={2.1}
-          far={1.8}
-          frames={1}
-          color="#000000"
-        />
-      ) : null}
+      <ContactShadows
+        position={[0, 0.001, 0]}
+        opacity={0.45}
+        scale={2.2}
+        blur={2.1}
+        far={1.8}
+        frames={1}
+        color="#000000"
+      />
 
       <OrbitControls
         ref={controlsRef}
@@ -458,7 +449,7 @@ function TowerScene({
       />
     </>
   );
-}
+});
 
 export interface TowerViewerProps {
   heightClassName?: string;
@@ -473,14 +464,46 @@ export function TowerViewer({ heightClassName }: TowerViewerProps) {
   const cell02 = useLiveStore((s) => s.cell_02);
   const nowMs = useNowMs();
 
-  const prefLowQuality = usePreferencesStore((s) => s.lowQuality3D);
   const [exploded, setExploded] = useState(false);
-  const [lowQualityOverride, setLowQualityOverride] = useState<boolean | null>(null);
-  const lowQuality = lowQualityOverride ?? prefLowQuality;
   const [resetSignal, setResetSignal] = useState(0);
   const [selectedCell, setSelectedCell] = useState<number | null>(null);
   const [selectedPart, setSelectedPart] = useState<PartInfo | null>(null);
   const lastInteractionMsRef = useRef<number>(Date.now());
+
+  const handleToggleExplode = useCallback(() => {
+    setExploded((v) => !v);
+  }, []);
+
+  const handleResetCamera = useCallback(() => {
+    setResetSignal((n) => n + 1);
+  }, []);
+
+  const handleCanvasCreated = useCallback(({ gl }: { gl: THREE.WebGLRenderer }) => {
+    gl.toneMapping = THREE.ACESFilmicToneMapping;
+    gl.toneMappingExposure = DEFAULT_STUDIO_LIGHTING.exposure;
+    gl.outputColorSpace = THREE.SRGBColorSpace;
+    gl.domElement.addEventListener(
+      'webglcontextlost',
+      (e) => {
+        e.preventDefault();
+      },
+      false,
+    );
+    gl.domElement.addEventListener(
+      'webglcontextrestored',
+      () => {
+        gl.toneMapping = THREE.ACESFilmicToneMapping;
+        gl.toneMappingExposure = DEFAULT_STUDIO_LIGHTING.exposure;
+        gl.outputColorSpace = THREE.SRGBColorSpace;
+      },
+      false,
+    );
+  }, []);
+
+  const handlePointerMissed = useCallback(() => {
+    setSelectedCell(null);
+    setSelectedPart(null);
+  }, []);
 
   const devStatus = evaluateDeviceStatus({
     connectionOnline: connOnline,
@@ -572,63 +595,46 @@ export function TowerViewer({ heightClassName }: TowerViewerProps) {
       freshness={devStatus.freshness}
       ageLabel={devStatus.ageLabel}
       exploded={exploded}
-      onToggleExplode={() => {
-        setExploded((v) => !v);
-      }}
-      lowQuality={lowQuality}
-      onToggleLowQuality={() => {
-        setLowQualityOverride(!lowQuality);
-      }}
-      onResetCamera={() => {
-        setResetSignal((n) => n + 1);
-      }}
+      onToggleExplode={handleToggleExplode}
+      onResetCamera={handleResetCamera}
       overlayBottomLeft={overlay}
       heightClassName={heightClassName}
     >
-      {({ isVisible, onUserInteract, fpsRef }) => (
-        <Canvas
-          frameloop={isVisible ? 'always' : 'never'}
-          dpr={getHdDpr(lowQuality)}
-          gl={{ antialias: true, powerPreference: 'high-performance' }}
-          onCreated={({ gl }) => {
-            gl.domElement.addEventListener(
-              'webglcontextlost',
-              (e) => {
-                e.preventDefault();
-              },
-              false,
-            );
-          }}
-          camera={{
-            position: [INITIAL_CAM_POS.x, INITIAL_CAM_POS.y, INITIAL_CAM_POS.z],
-            fov: 38,
-            near: 0.05,
-            far: 40,
-          }}
-          onPointerDown={() => {
-            lastInteractionMsRef.current = Date.now();
-            onUserInteract();
-          }}
-          onPointerMissed={() => {
-            setSelectedCell(null);
-            setSelectedPart(null);
-          }}
-        >
-          <TowerScene
-            isVisible={isVisible}
-            exploded={exploded}
-            lowQuality={lowQuality}
-            resetSignal={resetSignal}
-            selectedCell={selectedCell}
-            selectedPart={selectedPart}
-            activeCellCount={activeCellCount}
-            lastInteractionMsRef={lastInteractionMsRef}
-            fpsRef={fpsRef}
-            onSelect={handleSelect}
-            onClearInvalidSelection={handleClearInvalidSelection}
-          />
-        </Canvas>
-      )}
+      {({ isVisible, onUserInteract, fpsRef }) =>
+        isWebGLAvailable() ? (
+          <WebGLErrorBoundary>
+            <Canvas
+              frameloop={isVisible ? 'always' : 'never'}
+              dpr={TOWER_DPR}
+              gl={TOWER_GL_CONFIG}
+              onCreated={handleCanvasCreated}
+              camera={TOWER_CAMERA_CONFIG}
+              onPointerDown={() => {
+                lastInteractionMsRef.current = Date.now();
+                onUserInteract();
+              }}
+              onPointerMissed={handlePointerMissed}
+            >
+              <TowerScene
+                isVisible={isVisible}
+                exploded={exploded}
+                resetSignal={resetSignal}
+                selectedCell={selectedCell}
+                selectedPart={selectedPart}
+                activeCellCount={activeCellCount}
+                lastInteractionMsRef={lastInteractionMsRef}
+                fpsRef={fpsRef}
+                onSelect={handleSelect}
+                onClearInvalidSelection={handleClearInvalidSelection}
+              />
+            </Canvas>
+          </WebGLErrorBoundary>
+        ) : (
+          <div className="flex h-full w-full items-center justify-center p-4 text-center text-12 text-on-surface-muted">
+            WebGL tidak tersedia pada perangkat atau browser ini.
+          </div>
+        )
+      }
     </ViewportShell>
   );
 }

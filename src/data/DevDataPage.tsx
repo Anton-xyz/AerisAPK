@@ -2,6 +2,7 @@ import { FlaskConical, LogOut } from 'lucide-react';
 import { useAuthStore } from '@/data/authStore';
 import { evaluateDeviceStatus, evaluateFreshness, useNowMs } from '@/data/freshness';
 import { useLiveStore, type NodeKey } from '@/data/liveStore';
+import { scaleCo2Series } from '@/data/co2Display';
 import { Button, DemoBanner, Panel, Sparkline, StatusPill } from '@/design';
 
 const NODE_LIST: ReadonlyArray<NodeKey> = [
@@ -219,7 +220,7 @@ export default function DevDataPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {(
               [
-                ['CO₂ (ppm)', series.co2],
+                ['CO₂ (ppm)', { ...series.co2, values: scaleCo2Series(series.co2.values) }],
                 ['Suhu Lingk. (°C)', series.envTemp],
                 ['Kelembaban (%RH)', series.humidity],
                 ['Suhu Cell 01 (°C)', series.cell01Temp],

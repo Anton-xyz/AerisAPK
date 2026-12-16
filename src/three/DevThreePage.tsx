@@ -26,8 +26,6 @@ export default function DevThreePage() {
   const [c2Temp, setC2Temp] = useState<number>(82.0);
   const [c2Status, setC2Status] = useState<SensorStatus>('valid');
 
-  const [blowerMeasured, setBlowerMeasured] = useState<'on' | 'off' | 'unknown'>('on');
-  const [blowerCommanded, setBlowerCommanded] = useState<'on' | 'off'>('on');
   const [co2Valid, setCo2Valid] = useState<boolean>(true);
   const [ageMode, setAgeMode] = useState<'fresh' | 'stale' | 'offline'>('fresh');
   const [cellTab, setCellTab] = useState<'cell_01' | 'cell_02'>('cell_01');
@@ -74,8 +72,6 @@ export default function DevThreePage() {
 
     store.applyRawNode('system', {
       phase_summary: c1Phase,
-      blower_commanded: blowerCommanded,
-      blower_measured: blowerMeasured,
     });
 
     store.applyRawLastUpdate(tsIso);
@@ -86,8 +82,6 @@ export default function DevThreePage() {
     c2Phase,
     c2Temp,
     c2Status,
-    blowerMeasured,
-    blowerCommanded,
     co2Valid,
     ageMode,
     seq,
@@ -230,38 +224,11 @@ export default function DevThreePage() {
               </label>
             </div>
 
-            {/* Blower, CO2, Freshness */}
+            {/* CO2, Freshness */}
             <div className="rounded-sm border border-line bg-ink-950 p-3 flex flex-col gap-2">
               <span className="font-mono text-11 uppercase tracking-[0.08em] text-violet-300">
                 Sistem &amp; Kesegaran
               </span>
-              <label className="flex items-center justify-between gap-2">
-                <span className="text-text-mid">Blower Measured</span>
-                <select
-                  value={blowerMeasured}
-                  onChange={(e) => {
-                    setBlowerMeasured(e.target.value as 'on' | 'off' | 'unknown');
-                  }}
-                  className="rounded-sm border border-line bg-ink-900 px-2 py-1 text-text-hi"
-                >
-                  <option value="on">on (kipas berputar)</option>
-                  <option value="off">off</option>
-                  <option value="unknown">unknown</option>
-                </select>
-              </label>
-              <label className="flex items-center justify-between gap-2">
-                <span className="text-text-mid">Blower Commanded</span>
-                <select
-                  value={blowerCommanded}
-                  onChange={(e) => {
-                    setBlowerCommanded(e.target.value as 'on' | 'off');
-                  }}
-                  className="rounded-sm border border-line bg-ink-900 px-2 py-1 text-text-hi"
-                >
-                  <option value="on">on</option>
-                  <option value="off">off</option>
-                </select>
-              </label>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-text-mid">Kesegaran Data</span>
                 <select
