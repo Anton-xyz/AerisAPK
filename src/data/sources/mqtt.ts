@@ -2,6 +2,7 @@ import type { MqttClient } from 'mqtt';
 import { useBackfillStore } from '@/data/backfillStore';
 import { DEFAULT_DEVICE_ID } from '@/data/deviceIdValidation';
 import { useLiveStore, type NodeKey } from '@/data/liveStore';
+import type { LedAnimationMode } from '@/data/schema';
 import type { DataSourceAdapter } from '@/data/sources/types';
 import { sanitizeRecipeCommand } from '@/features/ml/linUcbOptimizer';
 
@@ -85,8 +86,64 @@ export async function publishMlRecipeCommand(recipe: MlRecipeCommandPayload): Pr
   });
 }
 
+export async function publishLedBrightnessCommand(brightness: number): Promise<void> {
+  if (!activeClient || !activeClient.connected) {
+    throw new Error('MQTT belum terhubung ke broker. Periksa koneksi jaringan.');
+  }
+  const cleanId = activeDeviceId.trim();
+  if (!cleanId) {
+    throw new Error('Device ID kosong atau belum dipilih.');
+  }
+  const clamped = Math.max(
+    0,
+    Math.min(255, Math.round(Number.isFinite(brightness) ? brightness : 0)),
+  );
+  const topic = `aeris/${cleanId}/command`;
+  const payload = JSON.stringify({
+    action: 'set_led',
+    brightness: clamped,
+  });
+  await new Promise<void>((resolve, reject) => {
+    activeClient?.publish(topic, payload, { qos: 0, retain: false }, (err) => {
+      if (err) {
+        reject(err);
+      } else {
+        resolve();
+      }
+    });
+  });
+}
+
+export async function publishLedAnimationCommand(animation: LedAnimationMode): Promise<void> {
+  if (!activeClient || !activeClient.connected) {
+    throw new Error('MQTT belum terhubung ke broker. Periksa koneksi jaringan.');
+  }
+  const cleanId = activeDeviceId.trim();
+  if (!cleanId) {
+    throw new Error('Device ID kosong atau belum dipilih.');
+  }
+  const topic = `aeris/${cleanId}/command`;
+  const payload = JSON.stringify({
+    action: 'set_led',
+    animation,
+  });
+  await new Promise<void>((resolve, reject) => {
+    activeClient?.publish(topic, payload, { qos: 0, retain: false }, (err) => {
+      if (err) {
+        reject(err);
+      } else {
+        resolve();
+      }
+    });
+  });
+}
+
 function createUniqueClientId(): string {
-  return `aeris-web-${Math.random().toString(16).slice(2, 10)}`;
+  const rand =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+      : `${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 10)}`;
+  return `aeris-web-${rand}`;
 }
 
 function extractTopicSub(deviceId: string, topic: string): string | null {
@@ -175,8 +232,13 @@ export const mqttSource: DataSourceAdapter = {
       activeClient = client;
       activeDeviceId = deviceId;
 
-      const subscribeDeviceTopics = () => {
+      const liveReceivedThisConn = new Set<NodeKey>();
+
+      const subscribeDeviceTopics = (resetLiveFlags = false) => {
         if (isAborted() || !client) return;
+        if (resetLiveFlags) {
+          liveReceivedThisConn.clear();
+        }
         const s = useLiveStore.getState();
         s.setMqttClientConnected(true);
         s.setListenerError(null);
@@ -191,8 +253,37 @@ export const mqttSource: DataSourceAdapter = {
         }
       };
 
-      client.on('connect', subscribeDeviceTopics);
-      client.on('reconnect', subscribeDeviceTopics);
+      client.on('connect', () => {
+        subscribeDeviceTopics(true);
+      });
+      client.on('reconnect', () => {
+        subscribeDeviceTopics(true);
+      });
+
+      const handleResumeOrOnline = () => {
+        if (isAborted() || !client) return;
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+          return;
+        }
+        if (!client.connected) {
+          reconnectMqttIfDisconnected();
+        }
+      };
+
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', handleResumeOrOnline);
+      }
+      if (typeof window !== 'undefined') {
+        window.addEventListener('online', handleResumeOrOnline);
+      }
+      controller.signal.addEventListener('abort', () => {
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', handleResumeOrOnline);
+        }
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('online', handleResumeOrOnline);
+        }
+      });
 
       client.on('message', (topic, payloadBuf, packet) => {
         if (isAborted()) return;
@@ -221,32 +312,47 @@ export const mqttSource: DataSourceAdapter = {
         const s = useLiveStore.getState();
         const msgTs = extractTs(parsed);
 
-        // Jangan timpa data live yang lebih baru dengan pesan retained lama
-        if (packet.retain && msgTs) {
-          const prevSlot = s[node].data as { ts?: string } | null;
-          if (prevSlot?.ts && Date.parse(msgTs) < Date.parse(prevSlot.ts)) {
+        // Jangan timpa data live yang lebih baru dengan pesan retained lama,
+        // tetapi tetap izinkan pesan retained terbaru saat sesi baru connect/reconnect.
+        if (packet.retain) {
+          const prevSlot = s[node];
+          const prevData = prevSlot.data as { ts?: string } | null;
+          if (msgTs && prevData?.ts) {
+            if (Date.parse(msgTs) <= Date.parse(prevData.ts)) {
+              return;
+            }
+          } else if (prevSlot.receivedAtMs !== null && liveReceivedThisConn.has(node)) {
             return;
           }
+        } else {
+          liveReceivedThisConn.add(node);
         }
 
         s.applyRawNode(node, parsed);
 
-        // Jika ESP32 mengirim telemetri live (non-retained), tandai perangkat online
-        // dan gunakan waktu terima lokal bila jam ESP32 selisih > 60 dtk.
-        if (
-          !packet.retain &&
-          (node === 'environment' ||
+        // Setiap pesan live (non-retained) pada topik telemetri/status/system menandakan
+        // perangkat aktif online dan memperbarui lastUpdate dengan waktu terima lokal.
+        if (!packet.retain) {
+          const isOnlineHeartbeat =
+            node === 'environment' ||
             node === 'cell_01' ||
             node === 'cell_02' ||
-            node === 'pressure')
-        ) {
-          if (useLiveStore.getState().deviceOnline !== true) {
-            s.setDeviceOnline(true);
+            node === 'pressure' ||
+            node === 'system' ||
+            node === 'diagnostics' ||
+            node === 'ml';
+
+          if (isOnlineHeartbeat) {
+            if (useLiveStore.getState().deviceOnline !== true) {
+              s.setDeviceOnline(true);
+            }
+            s.applyRawLastUpdate(new Date().toISOString());
+          } else if (msgTs) {
+            const nowIso = new Date().toISOString();
+            const effectiveTs =
+              Math.abs(Date.now() - Date.parse(msgTs)) < 15_000 ? msgTs : nowIso;
+            s.applyRawLastUpdate(effectiveTs);
           }
-          const nowIso = new Date().toISOString();
-          const effectiveTs =
-            msgTs && Math.abs(Date.now() - Date.parse(msgTs)) < 60_000 ? msgTs : nowIso;
-          s.applyRawLastUpdate(effectiveTs);
         } else if (msgTs) {
           const prevMs = s.lastUpdate ? Date.parse(s.lastUpdate) : 0;
           const nextMs = Date.parse(msgTs);

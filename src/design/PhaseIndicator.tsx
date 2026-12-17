@@ -1,8 +1,9 @@
 import { HelpCircle, OctagonAlert } from 'lucide-react';
-import type { Phase } from '@/data/schema';
+import type { Phase, PhaseDetail } from '@/data/schema';
 
 export interface PhaseIndicatorProps {
   phase: Phase;
+  phaseDetail?: PhaseDetail | 'unknown' | 'fault';
   className?: string;
 }
 
@@ -14,8 +15,23 @@ const ORDERED_PHASES: ReadonlyArray<{ key: Phase; label: string }> = [
   { key: 'idle', label: 'Istirahat' },
 ];
 
-export function PhaseIndicator({ phase, className = '' }: PhaseIndicatorProps) {
-  if (phase === 'fault') {
+const ORDERED_DETAIL_PHASES: ReadonlyArray<{
+  key: 'absorb' | 'regen' | 'cooling' | 'harvest' | 'rest';
+  label: string;
+}> = [
+  { key: 'absorb', label: 'Absorb' },
+  { key: 'regen', label: 'Regen' },
+  { key: 'cooling', label: 'Cooling' },
+  { key: 'harvest', label: 'Harvest' },
+  { key: 'rest', label: 'Rest' },
+];
+
+export function PhaseIndicator({ phase, phaseDetail, className = '' }: PhaseIndicatorProps) {
+  const effectiveFault = phaseDetail === 'fault' || (phaseDetail === undefined && phase === 'fault');
+  const effectiveUnknown =
+    phaseDetail === 'unknown' || (phaseDetail === undefined && phase === 'unknown');
+
+  if (effectiveFault) {
     return (
       <div
         className={`flex items-center gap-2 rounded-sm bg-error/10 px-3 py-2 text-error ${className}`}
@@ -30,7 +46,7 @@ export function PhaseIndicator({ phase, className = '' }: PhaseIndicatorProps) {
     );
   }
 
-  if (phase === 'unknown') {
+  if (effectiveUnknown) {
     return (
       <div
         className={`flex items-center gap-2 rounded-sm bg-bg px-3 py-2 text-on-surface-muted ${className}`}
@@ -41,6 +57,35 @@ export function PhaseIndicator({ phase, className = '' }: PhaseIndicatorProps) {
           <span className="text-11 font-normal">Fase Sistem</span>
           <span className="text-13 font-medium">UNKNOWN — Menunggu status fase</span>
         </div>
+      </div>
+    );
+  }
+
+  if (phaseDetail !== undefined) {
+    const normalized = phaseDetail === 'standby' ? 'idle' : phaseDetail;
+    return (
+      <div
+        className={`grid grid-cols-5 gap-1 rounded-[8px] bg-bg border border-outline-nav p-1 ${className}`}
+        role="list"
+        aria-label="Urutan 5 fase siklus"
+      >
+        {ORDERED_DETAIL_PHASES.map((step) => {
+          const isActive = step.key === normalized;
+          return (
+            <div
+              key={step.key}
+              role="listitem"
+              aria-current={isActive ? 'step' : undefined}
+              className={`relative flex items-center justify-center rounded-[6px] px-1 py-1.5 text-center transition-colors duration-150 ease-out min-w-0 ${
+                isActive
+                  ? 'btn-violet-gradient text-[#FFFFFF] font-semibold'
+                  : 'text-on-surface-muted font-medium'
+              }`}
+            >
+              <span className="truncate text-11">{step.label}</span>
+            </div>
+          );
+        })}
       </div>
     );
   }

@@ -9,7 +9,7 @@ import { useLiveStore } from '@/data/liveStore';
 import { publishMqttCommand } from '@/data/sources/mqtt';
 import { Button, Panel, ScrollReveal, StatusPill } from '@/design';
 import { FRESHNESS_THRESHOLDS_MS } from '@/design/tokens';
-import { LoginRequiredModal } from '@/features/auth/LoginRequiredModal';
+import { GuestModeWarningModal } from '@/features/auth/GuestModeWarningModal';
 import { BackfillSettingsCard } from '@/features/backfill/BackfillStatus';
 import { WifiNetworkCard } from '@/features/settings/WifiNetworkCard';
 import { didDeviceReconnect } from '@/features/settings/wifiProvisioning';
@@ -79,23 +79,19 @@ export function SettingsPage() {
   const deviceIdInputRef = useRef<HTMLInputElement | null>(null);
   const [draftId, setDraftId] = useState(deviceIdConfirmed ? deviceId : '');
   const [deviceError, setDeviceError] = useState<string | null>(null);
-  const [loginPromptOpen, setLoginPromptOpen] = useState(false);
+  const [pendingGuestDeviceId, setPendingGuestDeviceId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (user && searchParams.get('focusDeviceId') === 'true') {
+    if (searchParams.get('focusDeviceId') === 'true') {
       deviceIdInputRef.current?.focus();
       const next = new URLSearchParams(searchParams);
       next.delete('focusDeviceId');
       setSearchParams(next, { replace: true });
     }
-  }, [user, searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams]);
 
   const handleSaveDeviceId = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!user) {
-      setLoginPromptOpen(true);
-      return;
-    }
     const cleaned = draftId.trim().toUpperCase();
     if (!cleaned) {
       setDeviceError('ID perangkat wajib diisi.');
@@ -107,7 +103,11 @@ export function SettingsPage() {
       return;
     }
     setDeviceError(null);
-    useDeviceStore.getState().addDevice(check.normalizedId);
+    if (user) {
+      useDeviceStore.getState().addDevice(check.normalizedId);
+      return;
+    }
+    setPendingGuestDeviceId(check.normalizedId);
   };
 
   return (
@@ -156,20 +156,9 @@ export function SettingsPage() {
                 autoCapitalize="characters"
                 autoCorrect="off"
                 spellCheck={false}
-                readOnly={!user}
                 placeholder="AERIS-XXXX-XXXX"
                 value={draftId}
-                onFocus={(e) => {
-                  if (!user) {
-                    e.currentTarget.blur();
-                    setLoginPromptOpen(true);
-                  }
-                }}
                 onChange={(e) => {
-                  if (!user) {
-                    setLoginPromptOpen(true);
-                    return;
-                  }
                   if (deviceError) setDeviceError(null);
                   setDraftId(e.target.value);
                 }}
@@ -308,10 +297,22 @@ export function SettingsPage() {
       </ScrollReveal>
         </div>
       </div>
-      <LoginRequiredModal
-        open={loginPromptOpen}
-        onClose={() => {
-          setLoginPromptOpen(false);
+      <GuestModeWarningModal
+        open={pendingGuestDeviceId !== null}
+        onContinueAsGuest={() => {
+          if (!pendingGuestDeviceId) return;
+          useLiveStore.getState().setGuestSession(true);
+          useDeviceStore.getState().addDevice(pendingGuestDeviceId);
+          setPendingGuestDeviceId(null);
+        }}
+        onLoginNow={() => {
+          if (pendingGuestDeviceId) {
+            useLiveStore.getState().setPendingGuestDevice({ id: pendingGuestDeviceId });
+          }
+          setPendingGuestDeviceId(null);
+        }}
+        onCancel={() => {
+          setPendingGuestDeviceId(null);
         }}
       />
     </div>

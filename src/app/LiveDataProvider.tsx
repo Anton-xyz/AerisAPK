@@ -30,7 +30,6 @@ export function LiveDataProvider({ children }: LiveDataProviderProps) {
   const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
   const deviceOnline = useLiveStore((s) => s.deviceOnline);
   const retryNonce = useLiveStore((s) => s.retryNonce);
-  const user = useAuthStore((s) => s.user);
   const wasOfflineRef = useRef<boolean>(false);
   const [appActive, setAppActive] = useState<boolean>(() =>
     typeof document !== 'undefined' ? document.visibilityState !== 'hidden' : true,
@@ -64,9 +63,6 @@ export function LiveDataProvider({ children }: LiveDataProviderProps) {
       store.setInternetOnline(online);
       if (online) {
         reconnectMqttIfDisconnected();
-        if (!store.mqttClientConnected) {
-          store.retryConnection();
-        }
         if (useAuthStore.getState().user) {
           void ensureFirestoreNetworkEnabled();
         }
@@ -87,12 +83,8 @@ export function LiveDataProvider({ children }: LiveDataProviderProps) {
   // Lifecycle Capacitor (@capacitor/app) + Web visibilitychange + Safari bfcache pageshow
   useEffect(() => {
     const recoverConnections = () => {
-      const store = useLiveStore.getState();
       if (typeof navigator === 'undefined' || navigator.onLine) {
         reconnectMqttIfDisconnected();
-        if (!store.mqttClientConnected) {
-          store.retryConnection();
-        }
         if (useAuthStore.getState().user) {
           void ensureFirestoreNetworkEnabled();
         }
@@ -153,14 +145,15 @@ export function LiveDataProvider({ children }: LiveDataProviderProps) {
     setFreshnessClockPaused(!appActive);
   }, [appActive]);
 
-  // Attach active MQTT data source only while app is active in foreground, deviceId confirmed, and user authenticated
+  // Pertahankan koneksi MQTT tetap hidup selama deviceIdConfirmed aktif (baik mode tamu maupun login)
+  // agar perpindahan fokus/tab tidak memutus socket dan menyebabkan data tertahan.
   useEffect(() => {
-    if (!appActive || !deviceIdConfirmed || !user) {
+    if (!deviceIdConfirmed) {
       return;
     }
 
     return mqttSource.start(deviceId);
-  }, [appActive, dataSource, deviceId, deviceIdConfirmed, retryNonce, user]);
+  }, [dataSource, deviceId, deviceIdConfirmed, retryNonce]);
 
   useCarbonBlockchainRunner();
 

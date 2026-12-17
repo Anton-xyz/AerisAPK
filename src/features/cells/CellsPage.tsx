@@ -87,11 +87,13 @@ export function CellsPage() {
     connectionOnline: deviceOnline,
     lastUpdateIso: lastUpdate,
     fallbackTsIso: envTs,
+    receivedAtMs: cellSlot.receivedAtMs,
     nowMs,
   });
 
   const cellFreshness = evaluateFreshness({
     tsIso: cellSlot.data?.ts ?? null,
+    receivedAtMs: cellSlot.receivedAtMs,
     nowMs,
     deviceOnline: devStatus.online,
     sensorStatus: cellSlot.data?.sensor_status,

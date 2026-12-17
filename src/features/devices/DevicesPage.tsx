@@ -7,7 +7,7 @@ import { useDeviceStore } from '@/data/deviceStore';
 import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
 import { useLiveStore } from '@/data/liveStore';
 import { Button, EmptyState, Panel, StatusPill } from '@/design';
-import { LoginRequiredModal } from '@/features/auth/LoginRequiredModal';
+import { GuestModeWarningModal } from '@/features/auth/GuestModeWarningModal';
 
 export function DevicesPage() {
   const devices = useDeviceStore((s) => s.devices);
@@ -35,28 +35,22 @@ export function DevicesPage() {
   const [draftId, setDraftId] = useState('');
   const [draftLabel, setDraftLabel] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [loginPromptOpen, setLoginPromptOpen] = useState(false);
+  const [pendingGuestEntry, setPendingGuestEntry] = useState<{
+    id: string;
+    label?: string;
+  } | null>(null);
 
   useEffect(() => {
-    if (user && searchParams.get('focusDeviceId') === 'true') {
+    if (searchParams.get('focusDeviceId') === 'true') {
       deviceIdInputRef.current?.focus();
       const next = new URLSearchParams(searchParams);
       next.delete('focusDeviceId');
       setSearchParams(next, { replace: true });
     }
-  }, [user, searchParams, setSearchParams]);
-
-  const requireLoginForDeviceId = (): boolean => {
-    if (user) return false;
-    setLoginPromptOpen(true);
-    return true;
-  };
+  }, [searchParams, setSearchParams]);
 
   const handleAdd = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (requireLoginForDeviceId()) {
-      return;
-    }
     const cleaned = draftId.replace(/\s+/g, '').toUpperCase();
     if (!cleaned) {
       setError('ID perangkat wajib diisi.');
@@ -68,9 +62,14 @@ export function DevicesPage() {
       return;
     }
     setError(null);
-    addDevice(check.normalizedId, draftLabel);
-    setDraftId('');
-    setDraftLabel('');
+    const cleanLabel = draftLabel.trim() || undefined;
+    if (user) {
+      addDevice(check.normalizedId, cleanLabel);
+      setDraftId('');
+      setDraftLabel('');
+      return;
+    }
+    setPendingGuestEntry({ id: check.normalizedId, label: cleanLabel });
   };
 
   return (
@@ -90,16 +89,8 @@ export function DevicesPage() {
                 autoCapitalize="characters"
                 autoCorrect="off"
                 spellCheck={false}
-                readOnly={!user}
                 value={draftId}
-                onFocus={(e) => {
-                  if (!user) {
-                    e.currentTarget.blur();
-                    setLoginPromptOpen(true);
-                  }
-                }}
                 onChange={(e) => {
-                  if (requireLoginForDeviceId()) return;
                   if (error) setError(null);
                   setDraftId(e.target.value);
                 }}
@@ -216,10 +207,24 @@ export function DevicesPage() {
         )}
         </Panel>
       </div>
-      <LoginRequiredModal
-        open={loginPromptOpen}
-        onClose={() => {
-          setLoginPromptOpen(false);
+      <GuestModeWarningModal
+        open={pendingGuestEntry !== null}
+        onContinueAsGuest={() => {
+          if (!pendingGuestEntry) return;
+          useLiveStore.getState().setGuestSession(true);
+          addDevice(pendingGuestEntry.id, pendingGuestEntry.label);
+          setPendingGuestEntry(null);
+          setDraftId('');
+          setDraftLabel('');
+        }}
+        onLoginNow={() => {
+          if (pendingGuestEntry) {
+            useLiveStore.getState().setPendingGuestDevice(pendingGuestEntry);
+          }
+          setPendingGuestEntry(null);
+        }}
+        onCancel={() => {
+          setPendingGuestEntry(null);
         }}
       />
     </div>

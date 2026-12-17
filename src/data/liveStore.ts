@@ -101,6 +101,8 @@ function createInitialSeries(): RingBuffersState {
 export interface LiveStoreState {
   deviceId: string;
   deviceIdConfirmed: boolean;
+  isGuestSession: boolean;
+  pendingGuestDevice: { id: string; label?: string } | null;
   dataSource: DataSourceKind;
   demoMode: boolean;
 
@@ -131,6 +133,8 @@ export interface LiveStoreState {
 
   setDeviceId: (id: string) => void;
   confirmDeviceId: (id: string) => void;
+  setGuestSession: (enabled: boolean) => void;
+  setPendingGuestDevice: (device: { id: string; label?: string } | null) => void;
   setDataSource: (source: DataSourceKind) => void;
   setDemoMode: (enabled: boolean) => void;
   setInternetOnline: (online: boolean) => void;
@@ -153,6 +157,8 @@ const INITIAL_DATA_SOURCE: DataSourceKind = 'mqtt';
 export const useLiveStore = create<LiveStoreState>((set) => ({
   deviceId: RESOLVED_DEFAULT_DEVICE_ID,
   deviceIdConfirmed: false,
+  isGuestSession: false,
+  pendingGuestDevice: null,
   dataSource: INITIAL_DATA_SOURCE,
   demoMode: false,
 
@@ -221,6 +227,14 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
       phaseHistory: { cell_01: [], cell_02: [] },
       series: createInitialSeries(),
     });
+  },
+
+  setGuestSession: (enabled) => {
+    set({ isGuestSession: enabled });
+  },
+
+  setPendingGuestDevice: (device) => {
+    set({ pendingGuestDevice: device });
   },
 
   setDataSource: () => {

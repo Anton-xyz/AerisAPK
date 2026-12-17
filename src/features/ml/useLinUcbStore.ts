@@ -40,7 +40,7 @@ const MAX_LEARNING_HISTORY = 20;
 
 function readLastAutoAppliedCycleKey(deviceId: string): string | null {
   try {
-    if (typeof window === 'undefined') return null;
+    if (typeof window === 'undefined' || !useAuthStore.getState().user?.uid) return null;
     return window.localStorage.getItem(`${LAST_AUTO_CYCLE_PREFIX}${deviceId}`);
   } catch {
     return null;
@@ -49,7 +49,7 @@ function readLastAutoAppliedCycleKey(deviceId: string): string | null {
 
 function writeLastAutoAppliedCycleKey(deviceId: string, cycleKey: string | null): void {
   try {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !useAuthStore.getState().user?.uid) return;
     const key = `${LAST_AUTO_CYCLE_PREFIX}${deviceId}`;
     if (cycleKey === null) {
       window.localStorage.removeItem(key);
@@ -301,7 +301,7 @@ function saveLocalLinUcb(
   autoPilotEnabled: boolean,
   lastAutoAppliedAt: string | null,
 ): void {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || !useAuthStore.getState().user?.uid) return;
   try {
     window.localStorage.setItem(
       buildStorageKey(deviceId),
@@ -328,7 +328,7 @@ function loadLocalLinUcb(deviceId: string): {
     autoPilotEnabled: false,
     lastAutoAppliedAt: null,
   };
-  if (typeof window === 'undefined') return empty;
+  if (typeof window === 'undefined' || !useAuthStore.getState().user?.uid) return empty;
   try {
     const raw = window.localStorage.getItem(buildStorageKey(deviceId));
     if (!raw) return empty;
@@ -347,6 +347,7 @@ async function syncLinUcbToFirestore(
   autoPilotEnabled: boolean,
   lastAutoAppliedAt: string | null,
 ): Promise<void> {
+  if (!useAuthStore.getState().user?.uid) return;
   try {
     const db = await getLazyFirestore();
     if (!db) return;

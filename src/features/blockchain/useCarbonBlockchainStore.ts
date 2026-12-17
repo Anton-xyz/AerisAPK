@@ -345,8 +345,8 @@ export function sanitizeBlocks(raw: unknown, deviceId = ''): BlockchainBlock[] {
   return migrated.reverse().slice(0, MAX_BLOCKS);
 }
 
-function saveLocalState(deviceId: string, state: StoredBlockchainState): void {
-  if (typeof window === 'undefined' || !deviceId) return;
+function saveLocalState(deviceId: string, state: StoredBlockchainState, uid: string | null): void {
+  if (typeof window === 'undefined' || !deviceId || !uid) return;
   try {
     window.localStorage.setItem(buildStorageKey(deviceId), JSON.stringify(state));
   } catch {
@@ -354,9 +354,9 @@ function saveLocalState(deviceId: string, state: StoredBlockchainState): void {
   }
 }
 
-function loadLocalState(deviceId: string): StoredBlockchainState {
+function loadLocalState(deviceId: string, uid: string | null): StoredBlockchainState {
   const empty: StoredBlockchainState = { blocks: [], lastProcessedTs: null };
-  if (typeof window === 'undefined' || !deviceId) return empty;
+  if (typeof window === 'undefined' || !deviceId || !uid) return empty;
   try {
     const raw = window.localStorage.getItem(buildStorageKey(deviceId));
     if (!raw) return empty;
@@ -465,6 +465,7 @@ export interface CarbonBlockchainStoreState {
   setContext: (uid: string | null, deviceId: string) => void;
   applyCloudState: (uid: string | null, deviceId: string, nextState: StoredBlockchainState) => void;
   resetHistory: (packetTs: string | null) => void;
+  resetInMemoryState: () => void;
 }
 
 export const useCarbonBlockchainStore = create<CarbonBlockchainStoreState>((set, get) => ({
@@ -474,7 +475,7 @@ export const useCarbonBlockchainStore = create<CarbonBlockchainStoreState>((set,
   lastProcessedTs: null,
 
   setContext: (uid, deviceId) => {
-    const local = loadLocalState(deviceId);
+    const local = loadLocalState(deviceId, uid);
     set({
       uid,
       deviceId,
@@ -486,7 +487,7 @@ export const useCarbonBlockchainStore = create<CarbonBlockchainStoreState>((set,
   applyCloudState: (uid, deviceId, nextState) => {
     const cur = get();
     if (cur.uid !== uid || cur.deviceId !== deviceId) return;
-    saveLocalState(deviceId, nextState);
+    saveLocalState(deviceId, nextState, uid);
     set({
       blocks: nextState.blocks,
       lastProcessedTs: nextState.lastProcessedTs,
@@ -499,7 +500,7 @@ export const useCarbonBlockchainStore = create<CarbonBlockchainStoreState>((set,
       blocks: [],
       lastProcessedTs: packetTs,
     };
-    saveLocalState(deviceId, cleared);
+    saveLocalState(deviceId, cleared, uid);
     set({
       blocks: [],
       lastProcessedTs: packetTs,
@@ -507,6 +508,15 @@ export const useCarbonBlockchainStore = create<CarbonBlockchainStoreState>((set,
     if (uid && deviceId) {
       void clearFirestoreHistory(deviceId, cleared);
     }
+  },
+
+  resetInMemoryState: () => {
+    set({
+      uid: null,
+      deviceId: '',
+      blocks: [],
+      lastProcessedTs: null,
+    });
   },
 }));
 
@@ -607,7 +617,7 @@ export function useCarbonBlockchainRunner(): void {
     const cleanDeviceId = deviceId.trim();
     const onStorage = (e: StorageEvent) => {
       if (e.key === buildStorageKey(cleanDeviceId)) {
-        const local = loadLocalState(cleanDeviceId);
+        const local = loadLocalState(cleanDeviceId, uid);
         useCarbonBlockchainStore.setState({
           blocks: local.blocks,
           lastProcessedTs: local.lastProcessedTs,

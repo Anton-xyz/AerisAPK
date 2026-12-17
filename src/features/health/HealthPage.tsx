@@ -364,7 +364,9 @@ export function HealthPage() {
             </div>
 
             {autoPilotEnabled &&
-            (systemData?.phase_detail === 'idle' || systemData?.phase_summary === 'idle') ? (
+            (systemData?.phase_detail
+              ? systemData.phase_detail === 'idle' || systemData.phase_detail === 'standby'
+              : systemData?.phase_summary === 'idle') ? (
               <p className="text-11 text-on-surface-muted">
                 Auto-Pilot Standby: menunggu siklus Start (tidak mengirim perintah saat mode IDLE).
               </p>

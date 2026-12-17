@@ -1,9 +1,21 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useAuthStore } from '@/data/authStore';
 import { evaluateDeviceStatus, evaluateFreshness, useNowMs } from '@/data/freshness';
 import { scaleCo2Series, toCo2PpValue } from '@/data/co2Display';
 import { useLiveStore } from '@/data/liveStore';
-import { isCellInstalled, type CellData, type Phase } from '@/data/schema';
-import { publishMqttCommand, type MqttCommand } from '@/data/sources/mqtt';
+import {
+  isCellInstalled,
+  type CellData,
+  type LedAnimationMode,
+  type Phase,
+  type PhaseDetail,
+} from '@/data/schema';
+import {
+  publishLedAnimationCommand,
+  publishLedBrightnessCommand,
+  publishMqttCommand,
+  type MqttCommand,
+} from '@/data/sources/mqtt';
 import { useThrottledValue } from '@/data/useThrottledValue';
 import {
   Button,
@@ -22,6 +34,7 @@ import {
 import { COLORS } from '@/design/tokens';
 import { BackfillBanner } from '@/features/backfill/BackfillStatus';
 import { AddDevicePrompt } from '@/features/devices/AddDevicePrompt';
+import { LiquidGlassLedSlider } from '@/features/live/LiquidGlassLedSlider';
 
 function formatRemainingMmSs(seconds: number | undefined): string | null {
   if (seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return null;
@@ -96,13 +109,99 @@ function sliceByWindow(
   };
 }
 
-const CYCLE_ORDER: ReadonlyArray<Phase> = [
-  'capture',
-  'regeneration',
-  'isolation',
-  'harvest',
-  'idle',
-];
+type CanonicalPhaseDetail = 'absorb' | 'regen' | 'cooling' | 'harvest' | 'rest' | 'idle';
+
+interface PendingPhaseLock {
+  cmd: MqttCommand;
+  expectedPhases: CanonicalPhaseDetail[];
+}
+
+const PENDING_LOCK_TIMEOUT_MS = 4500;
+
+const PHASE_DETAIL_META: Record<
+  CanonicalPhaseDetail,
+  {
+    label: string;
+    stepLabel: string;
+    prevLabel: string;
+    nextPhase: CanonicalPhaseDetail | null;
+    nextLabel: string;
+    defaultSec: (absorbMin: number) => number | null;
+  }
+> = {
+  absorb: {
+    label: 'Absorb',
+    stepLabel: '1/5',
+    prevLabel: 'Idle',
+    nextPhase: 'regen',
+    nextLabel: 'Regen',
+    defaultSec: (absorbMin) => absorbMin * 60,
+  },
+  regen: {
+    label: 'Regen',
+    stepLabel: '2/5',
+    prevLabel: 'Absorb',
+    nextPhase: 'cooling',
+    nextLabel: 'Cooling',
+    defaultSec: () => 600,
+  },
+  cooling: {
+    label: 'Cooling',
+    stepLabel: '3/5',
+    prevLabel: 'Regen',
+    nextPhase: 'harvest',
+    nextLabel: 'Harvest',
+    defaultSec: () => 120,
+  },
+  harvest: {
+    label: 'Harvest',
+    stepLabel: '4/5',
+    prevLabel: 'Cooling',
+    nextPhase: 'rest',
+    nextLabel: 'Rest',
+    defaultSec: () => 90,
+  },
+  rest: {
+    label: 'Rest',
+    stepLabel: '5/5',
+    prevLabel: 'Harvest',
+    nextPhase: 'idle',
+    nextLabel: 'Idle',
+    defaultSec: () => 300,
+  },
+  idle: {
+    label: 'Idle',
+    stepLabel: 'Standby',
+    prevLabel: 'Rest',
+    nextPhase: null,
+    nextLabel: 'Absorb (Start)',
+    defaultSec: () => null,
+  },
+};
+
+function resolveCanonicalPhaseDetail(
+  phaseDetail: PhaseDetail | undefined,
+  phaseSummary: Phase | undefined,
+): CanonicalPhaseDetail | 'fault' | undefined {
+  if (phaseSummary === 'fault') return 'fault';
+  if (phaseDetail !== undefined) {
+    return phaseDetail === 'standby' ? 'idle' : phaseDetail;
+  }
+  switch (phaseSummary) {
+    case 'capture':
+      return 'absorb';
+    case 'regeneration':
+      return 'regen';
+    case 'isolation':
+      return 'cooling';
+    case 'harvest':
+      return 'harvest';
+    case 'idle':
+      return 'idle';
+    default:
+      return undefined;
+  }
+}
 
 function formatPhaseName(phase: Phase | undefined): string {
   if (!phase || phase === 'unknown') return '—';
@@ -112,46 +211,57 @@ function formatPhaseName(phase: Phase | undefined): string {
     case 'regeneration':
       return 'Regen';
     case 'isolation':
-      return 'Pendinginan';
+      return 'Cooling';
     case 'harvest':
       return 'Harvest';
     case 'idle':
-      return 'Istirahat';
+      return 'Idle';
     case 'fault':
       return 'Fault';
   }
 }
 
-function getCycleQueue(
-  current: Phase | undefined,
-  history: ReadonlyArray<{ phase: Phase; ts: string }>,
-  offline: boolean,
-): { prev: string; current: string; next: string } {
-  if (offline || !current || current === 'unknown') {
-    return { prev: '—', current: '—', next: '—' };
+function getExpectedPhasesForCommand(
+  cmd: MqttCommand,
+  currentDetail: CanonicalPhaseDetail | undefined,
+): CanonicalPhaseDetail[] {
+  switch (cmd) {
+    case 'start':
+      return ['absorb'];
+    case 'stop':
+    case 'reset':
+      return ['idle'];
+    case 'next':
+      switch (currentDetail) {
+        case 'absorb':
+          return ['regen', 'cooling'];
+        case 'regen':
+          return ['cooling'];
+        case 'cooling':
+          return ['harvest'];
+        case 'harvest':
+          return ['rest'];
+        case 'rest':
+          return ['idle'];
+        default:
+          return ['idle'];
+      }
+    default:
+      return [];
   }
-  const idx = CYCLE_ORDER.indexOf(current);
-  const prevFromHistory = history[1]?.phase;
-  const prevPhase =
-    prevFromHistory ?? (idx > 0 ? CYCLE_ORDER[idx - 1] : undefined);
-  const nextPhase =
-    idx >= 0 ? CYCLE_ORDER[(idx + 1) % CYCLE_ORDER.length] : undefined;
-
-  return {
-    prev: formatPhaseName(prevPhase),
-    current: formatPhaseName(current),
-    next: formatPhaseName(nextPhase),
-  };
 }
 
 export function LivePage() {
   const [rangeMin, setRangeMin] = useState<RangeMinutes>(5);
   const [sendingCmd, setSendingCmd] = useState<MqttCommand | null>(null);
   const [pendingCmd, setPendingCmd] = useState<MqttCommand | null>(null);
+  const [pendingPhaseLock, setPendingPhaseLock] = useState<PendingPhaseLock | null>(null);
   const [cooldownUntilMs, setCooldownUntilMs] = useState<number>(() => readCooldownUntilMs());
   const [cmdFeedback, setCmdFeedback] = useState<string | null>(null);
   const [cmdError, setCmdError] = useState<string | null>(null);
 
+  const user = useAuthStore((s) => s.user);
+  const isGuestSession = useLiveStore((s) => s.isGuestSession);
   const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
   const dataSource = useLiveStore((s) => s.dataSource);
   const mqttClientConnected = useLiveStore((s) => s.mqttClientConnected);
@@ -161,23 +271,107 @@ export function LivePage() {
   const c1Slot = useLiveStore((s) => s.cell_01);
   const c2Slot = useLiveStore((s) => s.cell_02);
   const systemSlot = useLiveStore((s) => s.system);
-  const c1PhaseHistory = useLiveStore((s) => s.phaseHistory.cell_01);
+  const diagnosticsSlot = useLiveStore((s) => s.diagnostics);
   const listenerError = useLiveStore((s) => s.listenerError);
+
+  const [ledBrightness, setLedBrightness] = useState<number>(
+    () => systemSlot.data?.led_brightness ?? 128,
+  );
+  const [ledAnimation, setLedAnimation] = useState<LedAnimationMode>(
+    () => systemSlot.data?.led_animation ?? 'meteor',
+  );
+  const isDraggingLedRef = useRef(false);
+  const ledDebounceTimerRef = useRef<number | null>(null);
+
+  const firmwareLedBrightness = systemSlot.data?.led_brightness;
+  const firmwareLedAnimation = systemSlot.data?.led_animation;
+  const systemReceivedAtMs = systemSlot.receivedAtMs;
+  const liveResolvedDetail = resolveCanonicalPhaseDetail(
+    systemSlot.data?.phase_detail,
+    systemSlot.data?.phase_summary,
+  );
+
+  useEffect(() => {
+    if (!pendingPhaseLock) return;
+    if (
+      liveResolvedDetail &&
+      liveResolvedDetail !== 'fault' &&
+      pendingPhaseLock.expectedPhases.includes(liveResolvedDetail)
+    ) {
+      setPendingPhaseLock(null);
+      setCmdFeedback(`Siklus aktif: ${PHASE_DETAIL_META[liveResolvedDetail].label}.`);
+    }
+  }, [pendingPhaseLock, liveResolvedDetail, systemReceivedAtMs]);
+
+  useEffect(() => {
+    if (!pendingPhaseLock) return;
+    const timer = window.setTimeout(() => {
+      setPendingPhaseLock(null);
+    }, PENDING_LOCK_TIMEOUT_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [pendingPhaseLock]);
+  useEffect(() => {
+    if (firmwareLedBrightness !== undefined && !isDraggingLedRef.current) {
+      setLedBrightness(firmwareLedBrightness);
+    }
+  }, [firmwareLedBrightness, systemReceivedAtMs]);
+
+  useEffect(() => {
+    if (firmwareLedAnimation !== undefined) {
+      setLedAnimation(firmwareLedAnimation);
+    }
+  }, [firmwareLedAnimation, systemReceivedAtMs]);
+
+  useEffect(() => {
+    return () => {
+      if (ledDebounceTimerRef.current !== null) {
+        window.clearTimeout(ledDebounceTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleLedPublish = (nextVal: number, immediate: boolean) => {
+    if (ledDebounceTimerRef.current !== null) {
+      window.clearTimeout(ledDebounceTimerRef.current);
+      ledDebounceTimerRef.current = null;
+    }
+    const send = () => {
+      void publishLedBrightnessCommand(nextVal).catch((err: unknown) => {
+        setCmdError(err instanceof Error ? err.message : 'Gagal mengatur brightness LED.');
+      });
+    };
+    if (immediate) {
+      send();
+    } else {
+      ledDebounceTimerRef.current = window.setTimeout(send, 135);
+    }
+  };
   const retryConnection = useLiveStore((s) => s.retryConnection);
   const deviceOnline = useLiveStore((s) => s.deviceOnline);
   const lastUpdate = useLiveStore((s) => s.lastUpdate);
   const envTs = envSlot.data?.ts ?? null;
   const nowMs = useNowMs();
 
+  const latestReceivedAtMs = Math.max(
+    envSlot.receivedAtMs ?? 0,
+    c1Slot.receivedAtMs ?? 0,
+    c2Slot.receivedAtMs ?? 0,
+    systemSlot.receivedAtMs ?? 0,
+  );
+
   const devStatus = evaluateDeviceStatus({
     connectionOnline: deviceOnline,
     lastUpdateIso: lastUpdate,
     fallbackTsIso: envTs,
+    receivedAtMs: latestReceivedAtMs > 0 ? latestReceivedAtMs : null,
     nowMs,
   });
 
   const co2Freshness = evaluateFreshness({
     tsIso: envSlot.data?.ts ?? null,
+    receivedAtMs: envSlot.receivedAtMs,
     nowMs,
     deviceOnline: devStatus.online,
     sensorStatus: envSlot.data ? (envSlot.data.co2_valid ? 'valid' : 'invalid') : undefined,
@@ -185,6 +379,7 @@ export function LivePage() {
   });
   const dhtFreshness = evaluateFreshness({
     tsIso: envSlot.data?.ts ?? null,
+    receivedAtMs: envSlot.receivedAtMs,
     nowMs,
     deviceOnline: devStatus.online,
     sensorStatus: envSlot.data ? (envSlot.data.dht_valid ? 'valid' : 'invalid') : undefined,
@@ -192,6 +387,7 @@ export function LivePage() {
   });
   const c1Freshness = evaluateFreshness({
     tsIso: c1Slot.data?.ts ?? null,
+    receivedAtMs: c1Slot.receivedAtMs,
     nowMs,
     deviceOnline: devStatus.online,
     sensorStatus: c1Slot.data?.sensor_status,
@@ -199,6 +395,7 @@ export function LivePage() {
   });
   const c2Freshness = evaluateFreshness({
     tsIso: c2Slot.data?.ts ?? null,
+    receivedAtMs: c2Slot.receivedAtMs,
     nowMs,
     deviceOnline: devStatus.online,
     sensorStatus: c2Slot.data?.sensor_status,
@@ -260,7 +457,7 @@ export function LivePage() {
   const hasAnyCellData = Boolean(c1Slot.data || c2Slot.data);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 pb-28 sm:pb-12">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h1 className="text-20 font-semibold text-on-surface">Pantau Langsung</h1>
@@ -312,6 +509,15 @@ export function LivePage() {
       ) : null}
 
       <BackfillBanner />
+
+      {!user && isGuestSession ? (
+        <div
+          className="rounded-[8px] border border-warning/35 bg-warning/10 px-3.5 py-2 text-11 text-warning"
+          role="status"
+        >
+          Mode Tamu aktif — data tidak tersimpan dan akan di-reset saat login.
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 xl:gap-4 items-start">
             <div className="xl:col-span-8 flex flex-col gap-3.5 min-w-0">
@@ -537,20 +743,70 @@ export function LivePage() {
               {(() => {
                 const cooldownSec =
                   cooldownUntilMs > nowMs ? Math.ceil((cooldownUntilMs - nowMs) / 1000) : 0;
-                const rawPhase = systemSlot.data?.phase_summary ?? c1Slot.data?.phase;
-                const phaseDetail = systemSlot.data?.phase_detail;
-                const activePhase: Phase | undefined =
-                  phaseDetail === 'cooling'
-                    ? 'isolation'
-                    : phaseDetail === 'standby' || phaseDetail === 'rest'
-                      ? 'idle'
-                      : rawPhase;
-                const queue = getCycleQueue(
-                  activePhase,
-                  c1PhaseHistory,
-                  devStatus.freshness === 'offline',
+                const isOffline = devStatus.freshness === 'offline';
+                const rawSummary = systemSlot.data?.phase_summary ?? c1Slot.data?.phase;
+                const resolvedDetail = resolveCanonicalPhaseDetail(
+                  systemSlot.data?.phase_detail,
+                  rawSummary,
                 );
+                const activeDetail: CanonicalPhaseDetail | undefined =
+                  !isOffline && resolvedDetail && resolvedDetail !== 'fault'
+                    ? resolvedDetail
+                    : undefined;
+                const detailMeta = activeDetail ? PHASE_DETAIL_META[activeDetail] : null;
                 const cycleNum = envSlot.data?.cycle_count;
+
+                const isIdleMode = devStatus.online && activeDetail === 'idle';
+                const isCycleRunning =
+                  devStatus.online && activeDetail !== undefined && activeDetail !== 'idle';
+
+                const absorbMin = systemSlot.data?.absorb_min ?? 45;
+                const baseRemainingS =
+                  activeDetail === 'idle' || activeDetail === undefined
+                    ? null
+                    : (systemSlot.data?.phase_remaining_s ??
+                        c1Slot.data?.remaining_sec ??
+                        PHASE_DETAIL_META[activeDetail].defaultSec(absorbMin));
+                const syncBaseMs =
+                  systemSlot.data?.phase_remaining_s !== undefined
+                    ? systemSlot.receivedAtMs
+                    : c1Slot.data?.remaining_sec !== undefined
+                      ? c1Slot.receivedAtMs
+                      : null;
+                const elapsedSinceSync =
+                  syncBaseMs !== null && syncBaseMs > 0
+                    ? Math.max(0, Math.floor((nowMs - syncBaseMs) / 1000))
+                    : 0;
+                const displayRemainingS =
+                  baseRemainingS !== null ? Math.max(0, baseRemainingS - elapsedSinceSync) : null;
+                const remainingLabel =
+                  displayRemainingS !== null ? formatRemainingMmSs(displayRemainingS) : null;
+                const completedCycles = systemSlot.data?.completed_cycles;
+
+                const diagErrors = diagnosticsSlot.data?.errors ?? [];
+                const bothDsDisconnected =
+                  (diagErrors.includes('ds18b20_1_disconnected') &&
+                    diagErrors.includes('ds18b20_2_disconnected')) ||
+                  (c1Slot.data !== null &&
+                    c1Slot.data.sensor_status !== 'valid' &&
+                    c2Slot.data !== null &&
+                    c2Slot.data.sensor_status !== 'valid');
+                const ptcEcoDisabled = systemSlot.data?.ptc_enabled === false;
+                const regenSkipNote =
+                  activeDetail === 'regen' || activeDetail === 'cooling'
+                    ? bothDsDisconnected
+                      ? 'Sensor DS18B20 tidak terbaca — firmware otomatis melewati Regen ke Cooling.'
+                      : ptcEcoDisabled
+                        ? 'Mode Eco (PTC nonaktif) — Regen dilewati ke Cooling.'
+                        : null
+                    : null;
+                const harvestPumpNote =
+                  activeDetail === 'harvest'
+                    ? systemSlot.data?.pump_on
+                      ? 'Pompa Solenoid + Vakum ON (4 detik pertama dari total 90 detik).'
+                      : 'Pompa aktif 4 detik pertama dari total 90 detik (sisa waktu stabilisasi).'
+                    : null;
+                const isPending = sendingCmd !== null || pendingPhaseLock !== null;
 
                 return (
                   <Panel
@@ -558,20 +814,22 @@ export function LivePage() {
                     rightSlot={
                       <StatusPill
                         status={
-                          cooldownSec > 0
+                          cooldownSec > 0 || isPending
                             ? 'warn'
                             : dataSource === 'mqtt' && mqttClientConnected
                               ? 'ok'
                               : 'offline'
                         }
                         label={
-                          cooldownSec > 0
-                            ? `Cooldown ${String(cooldownSec)} dtk`
-                            : dataSource === 'mqtt'
-                              ? mqttClientConnected
-                                ? 'Siap'
-                                : 'Terputus'
-                              : 'Mode pasif'
+                          isPending
+                            ? 'Menunggu konfirmasi...'
+                            : cooldownSec > 0
+                              ? `Cooldown ${String(cooldownSec)} dtk`
+                              : dataSource === 'mqtt'
+                                ? mqttClientConnected
+                                  ? 'Siap'
+                                  : 'Terputus'
+                                : 'Mode pasif'
                         }
                       />
                     }
@@ -581,7 +839,7 @@ export function LivePage() {
                         <div className="px-2 flex flex-col items-center gap-0.5 min-w-0">
                           <span className="text-11 text-on-surface-muted">Sebelumnya</span>
                           <span className="text-13 font-semibold text-nav-active-label truncate max-w-full">
-                            {queue.prev}
+                            {isOffline ? '—' : (detailMeta?.prevLabel ?? '—')}
                           </span>
                         </div>
 
@@ -590,177 +848,184 @@ export function LivePage() {
                             {cycleNum !== undefined ? `Terkini · #${String(cycleNum)}` : 'Terkini'}
                           </span>
                           <span className="text-15 font-bold text-on-surface truncate max-w-full">
-                            {queue.current}
+                            {isOffline
+                              ? '—'
+                              : resolvedDetail === 'fault'
+                                ? 'Fault'
+                                : detailMeta
+                                  ? `${detailMeta.label} (${detailMeta.stepLabel})`
+                                  : '—'}
                           </span>
                         </div>
 
                         <div className="px-2 flex flex-col items-center gap-0.5 min-w-0">
                           <span className="text-11 text-on-surface-muted">Selanjutnya</span>
                           <span className="text-13 font-semibold text-nav-active-label truncate max-w-full">
-                            {queue.next}
+                            {isOffline ? '—' : (detailMeta?.nextLabel ?? '—')}
                           </span>
                         </div>
                       </div>
 
                       <PhaseIndicator
-                        phase={devStatus.freshness === 'offline' ? 'unknown' : (activePhase ?? 'unknown')}
+                        phase={isOffline ? 'unknown' : (rawSummary ?? 'unknown')}
+                        phaseDetail={isOffline ? 'unknown' : (resolvedDetail ?? 'unknown')}
                       />
 
-                      {(() => {
-                        const isIdleMode =
-                          devStatus.online &&
-                          (activePhase === 'idle' ||
-                            phaseDetail === 'idle' ||
-                            phaseDetail === 'standby');
-                        const isCycleRunning =
-                          devStatus.online &&
-                          !isIdleMode &&
-                          activePhase !== undefined &&
-                          activePhase !== 'unknown' &&
-                          activePhase !== 'fault';
-                        const remainingLabel = formatRemainingMmSs(
-                          systemSlot.data?.phase_remaining_s ?? c1Slot.data?.remaining_sec,
-                        );
-                        const completedCycles = systemSlot.data?.completed_cycles;
-
-                        return (
-                          <>
-                            {devStatus.online && mqttClientConnected && (isIdleMode || isCycleRunning) ? (
-                              <div
-                                className={`flex flex-wrap items-center justify-between gap-2 rounded-[8px] border px-3 py-2 text-11 ${
-                                  isIdleMode
-                                    ? 'border-info/35 bg-info/10'
-                                    : 'border-outline-nav bg-bg'
-                                }`}
-                              >
-                                <div className="flex flex-col gap-0.5 min-w-0">
-                                  <span className="font-medium text-on-surface">
-                                    {isIdleMode
-                                      ? 'IDLE / Standby (Menunggu Tombol Start) · Semua Aktuator OFF'
-                                      : `Siklus Berjalan${phaseDetail ? ` (${phaseDetail})` : ''}${remainingLabel ? ` · ${remainingLabel}` : ''}`}
-                                  </span>
-                                  <span className="text-10 text-on-surface-muted">
-                                    {isIdleMode
-                                      ? 'Tekan Start untuk menjalankan 1 siklus penuh (Absorb → Regen → Cooling → Harvest → Rest → IDLE).'
-                                      : 'Siklus sedang berlangsung — gunakan Stop atau Reset untuk kembali ke IDLE.'}
-                                  </span>
-                                </div>
-                                {completedCycles !== undefined ? (
-                                  <span className="tabular-nums text-nav-active-label shrink-0">
-                                    Siklus selesai: {String(completedCycles)}
-                                  </span>
-                                ) : null}
-                              </div>
+                      {devStatus.online && mqttClientConnected && (isIdleMode || isCycleRunning) ? (
+                        <div
+                          className={`flex flex-wrap items-center justify-between gap-2 rounded-[8px] border px-3 py-2 text-11 ${
+                            isIdleMode
+                              ? 'border-info/35 bg-info/10'
+                              : 'border-outline-nav bg-bg'
+                          }`}
+                        >
+                          <div className="flex flex-col gap-0.5 min-w-0">
+                            <span className="font-medium text-on-surface">
+                              {isIdleMode
+                                ? 'IDLE / Standby (Menunggu Tombol Start) · Semua Aktuator OFF'
+                                : `Siklus Berjalan · ${detailMeta?.label ?? ''}${remainingLabel ? ` · ${remainingLabel}` : ''}`}
+                            </span>
+                            <span className="text-10 text-on-surface-muted">
+                              {isIdleMode
+                                ? 'Tekan Start untuk memulai Absorb (Absorb → Regen → Cooling → Harvest → Rest → Idle).'
+                                : `Urutan berikutnya: ${detailMeta?.label ?? ''} → ${detailMeta?.nextLabel ?? ''}.`}
+                            </span>
+                            {regenSkipNote ? (
+                              <span className="text-10 text-warning">{regenSkipNote}</span>
                             ) : null}
+                            {harvestPumpNote ? (
+                              <span className="text-10 text-[#93C5FD]">{harvestPumpNote}</span>
+                            ) : null}
+                          </div>
+                          {completedCycles !== undefined ? (
+                            <span className="tabular-nums text-nav-active-label shrink-0">
+                              Siklus selesai: {String(completedCycles)}
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : null}
 
-                            <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-2.5">
-                              {COMMAND_BUTTONS.map(({ cmd, label }) => {
-                                const startBlockedMidCycle = cmd === 'start' && isCycleRunning;
-                                const isStartReady = cmd === 'start' && isIdleMode;
-                                return (
-                                  <Button
-                                    key={cmd}
-                                    variant={cmd === 'start' ? 'primary' : 'secondary'}
-                                    className={`min-h-[44px] ${
-                                      isStartReady ? 'ring-1 ring-[#38BDF8]/60' : ''
-                                    }`}
-                                    disabled={
-                                      dataSource !== 'mqtt' ||
-                                      !mqttClientConnected ||
-                                      sendingCmd !== null ||
-                                      cooldownSec > 0 ||
-                                      startBlockedMidCycle
-                                    }
-                                    onClick={() => {
-                                      if (
-                                        sendingCmd !== null ||
-                                        Date.now() < readCooldownUntilMs() ||
-                                        startBlockedMidCycle
-                                      ) {
-                                        return;
-                                      }
-                                      setCmdFeedback(null);
-                                      setCmdError(null);
-                                      setPendingCmd(cmd);
-                                    }}
-                                  >
-                                    {sendingCmd === cmd
-                                      ? 'Mengirim...'
-                                      : cooldownSec > 0
-                                        ? `${label} (${String(cooldownSec)}s)`
-                                        : label}
-                                  </Button>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-2.5">
+                        {COMMAND_BUTTONS.map(({ cmd, label }) => {
+                          const startBlockedMidCycle = cmd === 'start' && !isIdleMode;
+                          const nextBlockedIdle = cmd === 'next' && !isCycleRunning;
+                          const stopBlockedIdle = cmd === 'stop' && !isCycleRunning;
+                          const isStartReady = cmd === 'start' && isIdleMode;
+                          const buttonBlocked =
+                            startBlockedMidCycle || nextBlockedIdle || stopBlockedIdle;
+                          const isThisPending =
+                            sendingCmd === cmd || pendingPhaseLock?.cmd === cmd;
+
+                          return (
+                            <Button
+                              key={cmd}
+                              variant={cmd === 'start' ? 'primary' : 'secondary'}
+                              className={`min-h-[44px] ${
+                                isStartReady ? 'ring-1 ring-[#38BDF8]/60' : ''
+                              }`}
+                              disabled={
+                                dataSource !== 'mqtt' ||
+                                !mqttClientConnected ||
+                                isPending ||
+                                cooldownSec > 0 ||
+                                buttonBlocked
+                              }
+                              onClick={() => {
+                                if (
+                                  isPending ||
+                                  Date.now() < readCooldownUntilMs() ||
+                                  buttonBlocked
+                                ) {
+                                  return;
+                                }
+                                setCmdFeedback(null);
+                                setCmdError(null);
+                                setPendingCmd(cmd);
+                              }}
+                            >
+                              {isThisPending
+                                ? sendingCmd === cmd
+                                  ? 'Mengirim...'
+                                  : 'Menunggu...'
+                                : cooldownSec > 0
+                                  ? `${label} (${String(cooldownSec)}s)`
+                                  : label}
+                            </Button>
+                          );
+                        })}
+                      </div>
+
+                      {pendingCmd !== null ? (
+                        <div
+                          role="alertdialog"
+                          aria-label="Konfirmasi perintah siklus"
+                          className="flex flex-col gap-2 rounded-[8px] border border-info/40 bg-info/10 p-3 text-11"
+                        >
+                          <span className="font-medium text-on-surface">
+                            Konfirmasi kirim perintah{' '}
+                            <strong className="uppercase">{pendingCmd}</strong> ke perangkat?
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              variant="primary"
+                              className="min-h-[36px] px-3 py-1 text-11"
+                              disabled={isPending}
+                              onClick={() => {
+                                const cmdToSend = pendingCmd;
+                                setPendingCmd(null);
+                                if (isPending || Date.now() < readCooldownUntilMs()) {
+                                  return;
+                                }
+                                const expectedPhases = getExpectedPhasesForCommand(
+                                  cmdToSend,
+                                  activeDetail,
                                 );
-                              })}
-                            </div>
-
-                            {pendingCmd !== null ? (
-                              <div
-                                role="alertdialog"
-                                aria-label="Konfirmasi perintah siklus"
-                                className="flex flex-col gap-2 rounded-[8px] border border-info/40 bg-info/10 p-3 text-11"
-                              >
-                                <span className="font-medium text-on-surface">
-                                  Konfirmasi kirim perintah{' '}
-                                  <strong className="uppercase">{pendingCmd}</strong> ke perangkat?
-                                </span>
-                                <div className="flex items-center gap-2">
-                                  <Button
-                                    variant="primary"
-                                    className="min-h-[36px] px-3 py-1 text-11"
-                                    disabled={sendingCmd !== null}
-                                    onClick={() => {
-                                      const cmdToSend = pendingCmd;
-                                      setPendingCmd(null);
-                                      if (
-                                        sendingCmd !== null ||
-                                        Date.now() < readCooldownUntilMs()
-                                      ) {
-                                        return;
-                                      }
-                                      setSendingCmd(cmdToSend);
-                                      void publishMqttCommand(cmdToSend)
-                                        .then(() => {
-                                          if (CYCLE_COOLDOWN_MS > 0) {
-                                            const nextUntil = Date.now() + CYCLE_COOLDOWN_MS;
-                                            writeCooldownUntilMs(nextUntil);
-                                            setCooldownUntilMs(nextUntil);
-                                            setCmdFeedback(
-                                              `Perintah "${cmdToSend}" terkirim. Cooldown ${String(Math.ceil(CYCLE_COOLDOWN_MS / 1000))} detik aktif.`,
-                                            );
-                                          } else {
-                                            setCmdFeedback(`Perintah "${cmdToSend}" terkirim.`);
-                                          }
-                                        })
-                                        .catch((err: unknown) => {
-                                          setCmdError(
-                                            err instanceof Error
-                                              ? err.message
-                                              : 'Gagal mengirim perintah.',
-                                          );
-                                        })
-                                        .finally(() => {
-                                          setSendingCmd(null);
-                                        });
-                                    }}
-                                  >
-                                    Ya, Kirim
-                                  </Button>
-                                  <Button
-                                    variant="secondary"
-                                    className="min-h-[36px] px-3 py-1 text-11"
-                                    onClick={() => {
-                                      setPendingCmd(null);
-                                    }}
-                                  >
-                                    Batal
-                                  </Button>
-                                </div>
-                              </div>
-                            ) : null}
-                          </>
-                        );
-                      })()}
+                                setSendingCmd(cmdToSend);
+                                if (expectedPhases.length > 0 && !(cmdToSend === 'reset' && isIdleMode)) {
+                                  setPendingPhaseLock({ cmd: cmdToSend, expectedPhases });
+                                }
+                                void publishMqttCommand(cmdToSend)
+                                  .then(() => {
+                                    if (CYCLE_COOLDOWN_MS > 0) {
+                                      const nextUntil = Date.now() + CYCLE_COOLDOWN_MS;
+                                      writeCooldownUntilMs(nextUntil);
+                                      setCooldownUntilMs(nextUntil);
+                                      setCmdFeedback(
+                                        `Perintah "${cmdToSend}" terkirim. Cooldown ${String(Math.ceil(CYCLE_COOLDOWN_MS / 1000))} detik aktif.`,
+                                      );
+                                    } else {
+                                      setCmdFeedback(
+                                        `Perintah "${cmdToSend}" terkirim, menyinkronkan fase...`,
+                                      );
+                                    }
+                                  })
+                                  .catch((err: unknown) => {
+                                    setPendingPhaseLock(null);
+                                    setCmdError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Gagal mengirim perintah.',
+                                    );
+                                  })
+                                  .finally(() => {
+                                    setSendingCmd(null);
+                                  });
+                              }}
+                            >
+                              Ya, Kirim
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              className="min-h-[36px] px-3 py-1 text-11"
+                              onClick={() => {
+                                setPendingCmd(null);
+                              }}
+                            >
+                              Batal
+                            </Button>
+                          </div>
+                        </div>
+                      ) : null}
                       {cmdFeedback ? (
                         <p className="text-11 text-success tabular-nums" role="status">
                           {cmdFeedback}
@@ -776,6 +1041,35 @@ export function LivePage() {
                 );
               })()}
               </ScrollReveal>
+
+              <LiquidGlassLedSlider
+                value={ledBrightness}
+                animation={ledAnimation}
+                disabled={dataSource !== 'mqtt' || !mqttClientConnected}
+                statusHint={
+                  dataSource !== 'mqtt' || !mqttClientConnected
+                    ? 'Menunggu koneksi MQTT ke perangkat.'
+                    : undefined
+                }
+                onDragStart={() => {
+                  isDraggingLedRef.current = true;
+                }}
+                onChange={(nextVal) => {
+                  setLedBrightness(nextVal);
+                  scheduleLedPublish(nextVal, false);
+                }}
+                onChangeEnd={(finalVal) => {
+                  isDraggingLedRef.current = false;
+                  setLedBrightness(finalVal);
+                  scheduleLedPublish(finalVal, true);
+                }}
+                onAnimationChange={(mode) => {
+                  setLedAnimation(mode);
+                  void publishLedAnimationCommand(mode).catch((err: unknown) => {
+                    setCmdError(err instanceof Error ? err.message : 'Gagal mengatur mode animasi LED.');
+                  });
+                }}
+              />
             </div>
           </div>
     </div>

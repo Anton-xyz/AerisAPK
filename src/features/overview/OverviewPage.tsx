@@ -138,15 +138,20 @@ export function OverviewPage() {
       : '—';
 
   const activePhase = system.data?.phase_summary ?? cell01.data?.phase ?? cell02.data?.phase;
+  const activeDetail = system.data?.phase_detail === 'standby' ? 'idle' : system.data?.phase_detail;
   const isIdleMode =
     devStatus.freshness !== 'offline' &&
-    (activePhase === 'idle' || system.data?.phase_detail === 'idle');
+    (activeDetail ? activeDetail === 'idle' : activePhase === 'idle');
   const phaseDisplay =
     devStatus.freshness === 'offline'
       ? '—'
       : isIdleMode
         ? 'IDLE · Standby'
-        : formatPhaseLabel(activePhase);
+        : activeDetail === 'rest'
+          ? 'Rest'
+          : activeDetail === 'cooling'
+            ? 'Cooling'
+            : formatPhaseLabel(activePhase);
 
   const statusText =
     devStatus.freshness === 'fresh'

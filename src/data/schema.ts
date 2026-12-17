@@ -48,6 +48,7 @@ export interface PressureData {
 }
 
 export type PtcMode = 'auto' | 'manual_on' | 'manual_off';
+export type LedAnimationMode = 'meteor' | 'breathing' | 'solid' | 'scanner' | 'rainbow' | 'off';
 
 export type PhaseDetail = 'absorb' | 'regen' | 'cooling' | 'harvest' | 'rest' | 'idle' | 'standby';
 
@@ -76,6 +77,8 @@ export interface SystemData {
   vacuum_mode?: string;
   sorbent_temp_c?: number;
   wifi_ssid?: string;
+  led_brightness?: number;
+  led_animation?: LedAnimationMode;
 }
 
 export interface DiagnosticsData {
@@ -423,6 +426,22 @@ function readOptionalStr(raw: Record<string, unknown>, key: string): string | un
   return typeof val === 'string' && val.trim().length > 0 ? val.trim() : undefined;
 }
 
+function normalizeLedAnimation(val: unknown): LedAnimationMode | undefined {
+  if (typeof val !== 'string') return undefined;
+  const s = val.trim().toLowerCase();
+  if (
+    s === 'meteor' ||
+    s === 'breathing' ||
+    s === 'solid' ||
+    s === 'scanner' ||
+    s === 'rainbow' ||
+    s === 'off'
+  ) {
+    return s;
+  }
+  return undefined;
+}
+
 export function parseSystemData(raw: unknown): ValidationResult<SystemData> {
   if (!isRecord(raw)) return { ok: false, error: 'system bukan objek' };
   const phaseSummary = normalizePhase(raw['phase_summary']);
@@ -464,6 +483,13 @@ export function parseSystemData(raw: unknown): ValidationResult<SystemData> {
   const vacuumMode = readOptionalStr(raw, 'vacuum_mode');
   const sorbentTempC = isFiniteNum(raw['sorbent_temp_c']) ? raw['sorbent_temp_c'] : undefined;
   const wifiSsid = readOptionalStr(raw, 'wifi_ssid') ?? readOptionalStr(raw, 'ssid');
+  const ledBrightness =
+    isFiniteNum(raw['led_brightness']) &&
+    raw['led_brightness'] >= 0 &&
+    raw['led_brightness'] <= 255
+      ? Math.round(raw['led_brightness'])
+      : undefined;
+  const ledAnimation = normalizeLedAnimation(raw['led_animation']);
 
   return {
     ok: true,
@@ -492,6 +518,8 @@ export function parseSystemData(raw: unknown): ValidationResult<SystemData> {
       ...(vacuumMode !== undefined ? { vacuum_mode: vacuumMode } : {}),
       ...(sorbentTempC !== undefined ? { sorbent_temp_c: sorbentTempC } : {}),
       ...(wifiSsid !== undefined ? { wifi_ssid: wifiSsid } : {}),
+      ...(ledBrightness !== undefined ? { led_brightness: ledBrightness } : {}),
+      ...(ledAnimation !== undefined ? { led_animation: ledAnimation } : {}),
     },
   };
 }

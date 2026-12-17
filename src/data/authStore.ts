@@ -14,6 +14,8 @@ import {
 } from 'firebase/auth';
 import { useDeviceStore } from '@/data/deviceStore';
 import { firebaseServices } from '@/data/firebase';
+import { resetGuestSessionData } from '@/data/guestSession';
+import { useLiveStore } from '@/data/liveStore';
 
 export interface AuthUserProfile {
   uid: string;
@@ -173,11 +175,33 @@ if (firebaseServices.auth) {
     });
   });
 
+  let previousAuthUid: string | null = null;
+
   onAuthStateChanged(auth, (firebaseUser) => {
     if (authSafetyTimer !== null) {
       window.clearTimeout(authSafetyTimer);
     }
-    useDeviceStore.getState().bindUserDevices(firebaseUser ? firebaseUser.uid : null);
+    const nextUid = firebaseUser ? firebaseUser.uid : null;
+    const liveState = useLiveStore.getState();
+    const pendingDevice = nextUid ? liveState.pendingGuestDevice : null;
+
+    if (nextUid && previousAuthUid === null) {
+      // Transisi Guest -> Authenticated: bersihkan seluruh data sesi tamu ke 0
+      // sebelum memuat data resmi milik akun yang baru login.
+      resetGuestSessionData();
+      if (pendingDevice) {
+        useLiveStore.getState().setPendingGuestDevice(null);
+      }
+    } else if (!nextUid && previousAuthUid !== null) {
+      resetGuestSessionData();
+    }
+
+    previousAuthUid = nextUid;
+    useDeviceStore.getState().bindUserDevices(nextUid);
+    if (nextUid && pendingDevice) {
+      useDeviceStore.getState().addDevice(pendingDevice.id, pendingDevice.label);
+    }
+
     useAuthStore.setState({
       user: toUserProfile(firebaseUser),
       initialized: true,
