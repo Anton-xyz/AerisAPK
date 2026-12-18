@@ -416,6 +416,7 @@ export function useLinUcb(
   const cell01TempSeries = useLiveStore((s) => s.series.cell01Temp);
   const cell02TempSeries = useLiveStore((s) => s.series.cell02Temp);
   const deviceOnline = useLiveStore((s) => s.deviceOnline);
+  const dataMode = useLiveStore((s) => s.dataMode);
   const mqttClientConnected = useLiveStore((s) => s.mqttClientConnected);
   const systemPhase = useLiveStore((s) => s.system.data?.phase_summary);
   const phaseDetail = useLiveStore((s) => s.system.data?.phase_detail);
@@ -860,7 +861,10 @@ export function useLinUcb(
 
   // Pembelajaran otomatis saat fase Absorb ('capture') selesai menuju fase berikutnya
   useEffect(() => {
-    if (!enableSideEffects) return;
+    if (!enableSideEffects || dataMode !== 'live') {
+      absorbStartRef.current = null;
+      return;
+    }
     const prevPhase = prevPhaseRef.current;
     prevPhaseRef.current = activePhase;
 
@@ -908,12 +912,13 @@ export function useLinUcb(
     if (activePhase === 'idle' || activePhase === 'fault' || activePhase === 'unknown') {
       absorbStartRef.current = null;
     }
-  }, [enableSideEffects, activePhase, env, deviceId, commitOutcome, recommendation.bestRecipe, contextInput]);
+  }, [enableSideEffects, dataMode, activePhase, env, deviceId, commitOutcome, recommendation.bestRecipe, contextInput]);
 
   // Full Auto-Pilot: hanya kirim parameter resep saat siklus aktif berlangsung (tidak pernah saat IDLE)
   useEffect(() => {
     if (
       !enableSideEffects ||
+      dataMode !== 'live' ||
       !autoPilotEnabled ||
       deviceOnline !== true ||
       !mqttClientConnected ||
@@ -991,6 +996,7 @@ export function useLinUcb(
       });
   }, [
     enableSideEffects,
+    dataMode,
     autoPilotEnabled,
     deviceOnline,
     mqttClientConnected,

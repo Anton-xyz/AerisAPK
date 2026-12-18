@@ -10,20 +10,20 @@ export interface PhaseIndicatorProps {
 const ORDERED_PHASES: ReadonlyArray<{ key: Phase; label: string }> = [
   { key: 'capture', label: 'Absorb' },
   { key: 'regeneration', label: 'Regen' },
-  { key: 'isolation', label: 'Pendinginan' },
+  { key: 'isolation', label: 'Cooling' },
   { key: 'harvest', label: 'Harvest' },
-  { key: 'idle', label: 'Istirahat' },
+  { key: 'idle', label: 'Idle' },
 ];
 
 const ORDERED_DETAIL_PHASES: ReadonlyArray<{
-  key: 'absorb' | 'regen' | 'cooling' | 'harvest' | 'rest';
+  key: 'absorb' | 'regen' | 'cooling' | 'harvest' | 'idle';
   label: string;
 }> = [
   { key: 'absorb', label: 'Absorb' },
   { key: 'regen', label: 'Regen' },
   { key: 'cooling', label: 'Cooling' },
   { key: 'harvest', label: 'Harvest' },
-  { key: 'rest', label: 'Rest' },
+  { key: 'idle', label: 'Idle' },
 ];
 
 export function PhaseIndicator({ phase, phaseDetail, className = '' }: PhaseIndicatorProps) {

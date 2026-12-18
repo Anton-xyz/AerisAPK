@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>AERIS T2 — Pengaturan WiFi</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{color-scheme:dark}
+body{
+  min-height:100vh;
+  min-height:100dvh;
+  display:-webkit-flex;
+  display:flex;
+  -webkit-align-items:center;
+  align-items:center;
+  -webkit-justify-content:center;
+  justify-content:center;
+  padding:24px 16px;
+  padding-top:max(24px,env(safe-area-inset-top));
+  padding-bottom:max(24px,env(safe-area-inset-bottom));
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Segoe UI",Roboto,sans-serif;
+  background:#09090B;
+  color:#F5F5F7;
+  overflow-x:hidden;
+  -webkit-font-smoothing:antialiased;
+}
+.orbs{position:fixed;inset:0;top:0;right:0;bottom:0;left:0;z-index:0;pointer-events:none;overflow:hidden}
+.orb{position:absolute;border-radius:50%;filter:blur(64px);-webkit-filter:blur(64px)}
+.o1{
+  width:380px;height:380px;
+  top:calc(50% - 290px);left:calc(50% - 310px);
+  background:radial-gradient(circle,rgba(255,255,255,.06) 0%,rgba(255,255,255,.02) 52%,transparent 74%);
+}
+.o2{
+  width:360px;height:360px;
+  top:calc(50% - 40px);left:calc(50% - 30px);
+  background:radial-gradient(circle,rgba(255,255,255,.045) 0%,rgba(255,255,255,.015) 54%,transparent 75%);
+}
+.o3{
+  width:280px;height:280px;
+  top:calc(50% - 140px);left:calc(50% - 140px);
+  background:radial-gradient(circle,rgba(255,255,255,.03) 0%,transparent 70%);
+}
+.card{
+  position:relative;
+  z-index:1;
+  width:100%;
+  max-width:400px;
+  padding:32px 24px 26px;
+  border-radius:28px;
+  background:rgba(24,25,30,.92);
+  background:linear-gradient(155deg,rgba(255,255,255,.06) 0%,rgba(255,255,255,.015) 50%,rgba(255,255,255,.04) 100%);
+  -webkit-backdrop-filter:blur(42px) saturate(180%);
+  backdrop-filter:blur(42px) saturate(180%);
+  border:1px solid rgba(255,255,255,.12);
+  border-top-color:rgba(255,255,255,.32);
+  border-left-color:rgba(255,255,255,.20);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.36),
+    inset 0 -1px 0 rgba(255,255,255,.06),
+    inset 0 0 28px rgba(255,255,255,.02),
+    0 30px 80px rgba(0,0,0,.55),
+    0 4px 18px rgba(0,0,0,.32);
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .card{background:rgba(22,23,28,.95)}
+}
+.hdr{
+  display:-webkit-flex;
+  display:flex;
+  -webkit-flex-direction:column;
+  flex-direction:column;
+  -webkit-align-items:center;
+  align-items:center;
+  text-align:center;
+  margin-bottom:24px;
+}
+.icon-ring{
+  width:48px;height:48px;border-radius:50%;
+  display:-webkit-flex;display:flex;
+  -webkit-align-items:center;align-items:center;
+  -webkit-justify-content:center;justify-content:center;
+  margin-bottom:14px;
+  background:linear-gradient(180deg,rgba(255,255,255,.24) 0%,rgba(255,255,255,.06) 100%);
+  border:1px solid rgba(255,255,255,.24);
+  border-top-color:rgba(255,255,255,.5);
+  box-shadow:inset 0 2px 4px rgba(255,255,255,.32),inset 0 -1px 2px rgba(0,0,0,.2),0 8px 20px rgba(0,0,0,.28);
+}
+h1{
+  font-size:22px;font-weight:600;
+  letter-spacing:-.025em;line-height:1.2;
+  margin-bottom:5px;
+}
+.sub{
+  font-size:13px;
+  color:rgba(245,245,247,.66);
+  display:-webkit-flex;display:flex;
+  -webkit-align-items:center;align-items:center;
+  -webkit-justify-content:center;justify-content:center;
+  -webkit-flex-wrap:wrap;flex-wrap:wrap;
+}
+.sub>*{margin:0 3.5px}
+.dot{width:6px;height:6px;border-radius:50%;background:rgba(245,245,247,.42);flex-shrink:0}
+.sub.ok .dot{background:#30D158;box-shadow:0 0 8px rgba(48,209,88,.8)}
+.sub.ok #statusText{color:rgba(220,252,231,.94)}
+.group{
+  border-radius:16px;
+  background:rgba(0,0,0,.22);
+  border:1px solid rgba(255,255,255,.12);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.25);
+  overflow:hidden;
+  margin-bottom:18px;
+}
+.row{
+  position:relative;
+  display:-webkit-flex;
+  display:flex;
+  -webkit-align-items:center;
+  align-items:center;
+  min-height:50px;
+  padding:0 12px 0 16px;
+}
+.row+.row{border-top:1px solid rgba(255,255,255,.10)}
+.row label{
+  min-width:96px;-webkit-flex-shrink:0;flex-shrink:0;
+  padding-right:10px;
+  font-size:13.5px;font-weight:500;
+  color:rgba(245,245,247,.76);
+}
+.row input{
+  -webkit-flex:1;flex:1;min-width:0;height:48px;
+  border:0;background:transparent;
+  color:#F5F5F7;font-size:16px;font-family:inherit;
+  outline:none;padding-right:36px;
+  -webkit-appearance:none;appearance:none;
+}
+.row input::placeholder{color:rgba(245,245,247,.34)}
+.row:focus-within{background:rgba(255,255,255,.04)}
+.icon-btn{
+  position:absolute;right:8px;top:50%;margin-top:-16px;
+  width:32px;height:32px;border-radius:50%;
+  border:0;background:transparent;
+  color:rgba(245,245,247,.52);
+  display:-webkit-flex;display:flex;
+  -webkit-align-items:center;align-items:center;
+  -webkit-justify-content:center;justify-content:center;
+  cursor:pointer;
+  transition:background .15s ease,color .15s ease;
+}
+.icon-btn:hover{background:rgba(255,255,255,.1);color:#F5F5F7}
+.hide{display:none!important}
+.btn{
+  width:100%;height:48px;border-radius:999px;
+  border:1px solid rgba(255,255,255,.22);
+  border-top-color:rgba(255,255,255,.42);
+  display:-webkit-inline-flex;display:inline-flex;
+  -webkit-align-items:center;align-items:center;
+  -webkit-justify-content:center;justify-content:center;
+  font-family:inherit;font-size:15px;font-weight:600;letter-spacing:-.01em;
+  color:#fff;cursor:pointer;
+  background:rgba(10,132,255,.88);
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.38),0 8px 24px rgba(10,132,255,.38);
+  transition:transform .14s ease,background-color .16s ease,opacity .16s ease;
+  -webkit-appearance:none;appearance:none;
+}
+.btn>*{margin:0 4px}
+.btn:hover:not(:disabled){background:rgba(28,144,255,.94)}
+.btn:active:not(:disabled){-webkit-transform:scale(.97);transform:scale(.97)}
+.btn:disabled{opacity:.65;cursor:not-allowed}
+.spin{
+  width:16px;height:16px;border-radius:50%;
+  border:2px solid rgba(255,255,255,.32);
+  border-top-color:#fff;
+  -webkit-animation:rot .75s linear infinite;
+  animation:rot .75s linear infinite;
+}
+@-webkit-keyframes rot{to{-webkit-transform:rotate(360deg)}}
+@keyframes rot{to{transform:rotate(360deg)}}
+.foot{
+  margin-top:12px;
+  text-align:center;
+  font-size:12px;
+  color:rgba(255,255,255,.45);
+  line-height:1.4;
+}
+.alert{
+  margin-top:16px;padding:13px 15px;border-radius:16px;
+  font-size:12.5px;line-height:1.48;
+  border:1px solid rgba(255,255,255,.14);
+}
+.alert strong{display:block;font-size:13px;font-weight:600;margin-bottom:3px}
+.alert.ok{background:rgba(48,209,88,.14);border-color:rgba(48,209,88,.32);color:#dcfce7}
+.alert.err{background:rgba(255,69,58,.14);border-color:rgba(255,69,58,.34);color:#fee2e2}
+</style>
+</head>
+<body>
+<div class="orbs" aria-hidden="true">
+  <div class="orb o1"></div>
+  <div class="orb o2"></div>
+  <div class="orb o3"></div>
+</div>
+
+<main class="card">
+  <header class="hdr">
+    <div class="icon-ring" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.92)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/></svg>
+    </div>
+    <h1>AERIS T2</h1>
+    <p id="statusLine" class="sub">
+      <span>Pengaturan WiFi</span>
+      <span class="dot" aria-hidden="true"></span>
+      <span id="statusText">Belum terhubung</span>
+    </p>
+  </header>
+
+  <form id="wifiForm" novalidate>
+    <div class="group">
+      <div class="row">
+        <label for="ssid">Nama WiFi</label>
+        <input id="ssid" name="ssid" type="text" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="SSID jaringan" required>
+        <button id="clearSsid" type="button" class="icon-btn hide" aria-label="Hapus nama WiFi">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="row">
+        <label for="pass">Password</label>
+        <input id="pass" name="password" type="password" autocomplete="current-password" placeholder="Opsional jika terbuka">
+        <button id="togglePass" type="button" class="icon-btn" aria-label="Tampilkan password">
+          <svg id="eyeOpen" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          <svg id="eyeClosed" class="hide" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.52 13.52 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <button id="submitBtn" type="submit" class="btn">
+      <span id="btnSpin" class="spin hide" aria-hidden="true"></span>
+      <span id="btnTxt">Sambungkan</span>
+    </button>
+
+    <p class="foot">Kosongkan password jika WiFi terbuka.</p>
+  </form>
+
+  <div id="feedback" class="alert hide" role="status" aria-live="polite"></div>
+</main>
+
+<script>
+(function(){
+  function $(id){ return document.getElementById(id); }
+  var ssidEl = $('ssid'), passEl = $('pass'), clearBtn = $('clearSsid');
+  var toggleBtn = $('togglePass'), eyeOpen = $('eyeOpen'), eyeClosed = $('eyeClosed');
+  var form = $('wifiForm'), submitBtn = $('submitBtn'), btnSpin = $('btnSpin'), btnTxt = $('btnTxt');
+  var statusLine = $('statusLine'), statusTxt = $('statusText'), fb = $('feedback');
+  var polling = null;
+
+  /* [PREVIEW MOCK ONLY - HAPUS BLOK INI PADA FIRMWARE ASLI] */
+  var isLocalFile = window.location && window.location.protocol === 'file:';
+  var mockConnected = false;
+  var mockSsid = '';
+  /* [END PREVIEW MOCK] */
+
+  function apiRequest(method, url, bodyObj, timeoutMs, cb) {
+    if (isLocalFile) {
+      if (url === '/api/status' && method === 'GET') {
+        cb(null, { connected: mockConnected, ssid: mockSsid });
+        return;
+      }
+      if (url === '/api/wifi' && method === 'POST') {
+        mockSsid = (bodyObj && bodyObj.ssid) ? bodyObj.ssid : '';
+        mockConnected = true;
+        cb(null, { result: 'connected', connected: true, ssid: mockSsid });
+        return;
+      }
+    }
+    var xhr = new XMLHttpRequest();
+    var done = false;
+    xhr.open(method, url, true);
+    xhr.timeout = timeoutMs || 15000;
+    if (method === 'POST') {
+      xhr.setRequestHeader('Content-Type', 'application/json');
+    }
+    xhr.onreadystatechange = function() {
+      if (xhr.readyState !== 4 || done) return;
+      done = true;
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          cb(null, JSON.parse(xhr.responseText || '{}'));
+        } catch (err) {
+          cb(err);
+        }
+      } else {
+        cb(new Error('HTTP ' + xhr.status));
+      }
+    };
+    xhr.ontimeout = function() {
+      if (done) return;
+      done = true;
+      cb(new Error('timeout'));
+    };
+    xhr.onerror = function() {
+      if (done) return;
+      done = true;
+      cb(new Error('network'));
+    };
+    xhr.send(bodyObj ? JSON.stringify(bodyObj) : null);
+  }
+
+  function hasClass(el, cls) {
+    return (' ' + el.className + ' ').indexOf(' ' + cls + ' ') !== -1;
+  }
+  function addClass(el, cls) {
+    if (!hasClass(el, cls)) el.className = (el.className ? el.className + ' ' : '') + cls;
+  }
+  function removeClass(el, cls) {
+    el.className = (' ' + el.className + ' ').replace(new RegExp(' ' + cls + ' ', 'g'), ' ').replace(/^\s+|\s+$/g, '');
+  }
+  function toggleHide(el, shouldHide) {
+    if (shouldHide) addClass(el, 'hide'); else removeClass(el, 'hide');
+  }
+
+  function setStatus(connected, ssid) {
+    if (connected && ssid) {
+      addClass(statusLine, 'ok');
+      statusTxt.textContent = 'Terhubung ke ' + ssid;
+    } else {
+      removeClass(statusLine, 'ok');
+      statusTxt.textContent = 'Belum terhubung';
+    }
+  }
+
+  function showAlert(type, title, msg) {
+    fb.className = 'alert ' + type;
+    fb.innerHTML = '<strong>' + title + '</strong>' + msg;
+  }
+
+  function setLoading(loading) {
+    submitBtn.disabled = loading;
+    toggleHide(btnSpin, !loading);
+    btnTxt.textContent = loading ? 'Menghubungkan...' : 'Sambungkan';
+  }
+
+  function syncClear() {
+    toggleHide(clearBtn, !ssidEl.value);
+  }
+
+  ssidEl.addEventListener('input', syncClear);
+  clearBtn.addEventListener('click', function() {
+    ssidEl.value = '';
+    syncClear();
+    ssidEl.focus();
+  });
+
+  toggleBtn.addEventListener('click', function() {
+    var show = passEl.type === 'password';
+    passEl.type = show ? 'text' : 'password';
+    toggleHide(eyeOpen, show);
+    toggleHide(eyeClosed, !show);
+    toggleBtn.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password');
+  });
+
+  function loadInitial() {
+    apiRequest('GET', '/api/status', null, 5000, function(err, d) {
+      if (err || !d) { setStatus(false, ''); return; }
+      var s = d.ssid || d.wifi_ssid || '';
+      if (s && !ssidEl.value) { ssidEl.value = s; syncClear(); }
+      setStatus(Boolean(d.connected || d.online), s);
+    });
+  }
+
+  function stopPoll() {
+    if (polling) { clearInterval(polling); polling = null; }
+  }
+
+  function handleSuccess(ssid) {
+    stopPoll();
+    setLoading(false);
+    setStatus(true, ssid);
+    showAlert('ok', 'Berhasil Terhubung', 'Alat telah terhubung ke WiFi. Hotspot <b>AERIS-SETUP-BSAK</b> akan dimatikan, silakan kembali ke WiFi Anda.');
+  }
+
+  form.addEventListener('submit', function(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    var ssid = (ssidEl.value || '').replace(/^\s+|\s+$/g, '');
+    var password = passEl.value || '';
+    if (!ssid) {
+      showAlert('err', 'Nama WiFi Diperlukan', 'Silakan masukkan nama WiFi (SSID) terlebih dahulu.');
+      ssidEl.focus();
+      return;
+    }
+
+    stopPoll();
+    fb.className = 'alert hide';
+    setLoading(true);
+
+    apiRequest('POST', '/api/wifi', { ssid: ssid, password: password }, 25000, function(err, j) {
+      if (err || !j) {
+        setLoading(false);
+        showAlert('err', 'Gagal Mengirim Data', 'Tidak dapat menghubungi perangkat. Pastikan Anda terhubung ke hotspot AERIS-SETUP-BSAK.');
+        return;
+      }
+
+      if (j.result === 'connected' || j.connected === true) {
+        handleSuccess(j.ssid || j.wifi_ssid || ssid);
+        return;
+      }
+      if (j.result === 'failed') {
+        setLoading(false);
+        setStatus(false, '');
+        showAlert('err', 'Gagal Menghubungkan', 'Periksa kembali nama WiFi dan password Anda, lalu coba lagi.');
+        return;
+      }
+
+      var started = (new Date()).getTime();
+      polling = setInterval(function() {
+        apiRequest('GET', '/api/status', null, 4000, function(sErr, sd) {
+          if (!sErr && sd) {
+            if (sd.result === 'connected' || sd.connected === true) {
+              handleSuccess(sd.ssid || sd.wifi_ssid || ssid);
+              return;
+            }
+            if (sd.result === 'failed' || (new Date()).getTime() - started >= 35000) {
+              stopPoll();
+              setLoading(false);
+              setStatus(false, '');
+              showAlert('err', 'Gagal Menghubungkan', 'Periksa kembali nama WiFi dan password Anda, lalu coba lagi.');
+            }
+          } else if ((new Date()).getTime() - started >= 35000) {
+            stopPoll();
+            setLoading(false);
+            showAlert('err', 'Koneksi Waktu Habis', 'Tidak ada respons dari perangkat. Pastikan Anda masih terhubung ke hotspot AERIS-SETUP-BSAK.');
+          }
+        });
+      }, 1500);
+    });
+  });
+
+  loadInitial();
+})();
+</script>
+</body>
+</html>

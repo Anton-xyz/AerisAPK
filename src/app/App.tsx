@@ -37,7 +37,6 @@ const DevDeviceIdPage = ENABLE_DEV_ROUTES
   : null;
 
 const LivePage = lazy(() => import('@/features/live/LivePage'));
-const CellsPage = lazy(() => import('@/features/cells/CellsPage'));
 const HealthPage = lazy(() => import('@/features/health/HealthPage'));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
 const DevicesPage = lazy(() => import('@/features/devices/DevicesPage'));
@@ -90,7 +89,8 @@ function MainRoutes() {
         <Routes>
           <Route path="/" element={<OverviewPage />} />
           <Route path="/live" element={<LivePage />} />
-          <Route path="/cells" element={<CellsPage />} />
+          <Route path="/cells" element={<Navigate to="/blockchain" replace />} />
+          <Route path="/units" element={<Navigate to="/blockchain" replace />} />
           <Route path="/health" element={<HealthPage />} />
           <Route path="/devices" element={<DevicesPage />} />
           <Route path="/settings" element={<SettingsPage />} />

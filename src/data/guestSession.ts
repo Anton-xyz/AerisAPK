@@ -1,5 +1,5 @@
 import { useBackfillStore } from '@/data/backfillStore';
-import { useLiveStore } from '@/data/liveStore';
+import { ENABLE_DEMO_SIMULATOR, useLiveStore } from '@/data/liveStore';
 import { useCarbonBlockchainStore } from '@/features/blockchain/useCarbonBlockchainStore';
 import { useWeb3ExchangeStore } from '@/features/blockchain/useWeb3ExchangeStore';
 
@@ -13,6 +13,8 @@ export function resetGuestSessionData(): void {
     deviceIdConfirmed: false,
     deviceOnline: null,
     isGuestSession: false,
+    dataMode: ENABLE_DEMO_SIMULATOR ? 'demo_no_device' : 'offline_empty',
+    offlineGraceStartedAt: null,
   });
   useBackfillStore.getState().resetSession();
   useCarbonBlockchainStore.getState().resetInMemoryState();

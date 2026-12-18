@@ -5,7 +5,8 @@ import { useAuthStore } from '@/data/authStore';
 import { useBackfillStore } from '@/data/backfillStore';
 import { ensureFirestoreNetworkEnabled } from '@/data/firebase';
 import { setFreshnessClockPaused } from '@/data/freshness';
-import { useLiveStore } from '@/data/liveStore';
+import { ENABLE_DEMO_SIMULATOR, OFFLINE_GRACE_PERIOD_MS, useLiveStore } from '@/data/liveStore';
+import { startDemoSimulator, stopDemoSimulator } from '@/data/simulator';
 import { mqttSource, reconnectMqttIfDisconnected } from '@/data/sources/mqtt';
 import { useCarbonBlockchainRunner } from '@/features/blockchain/useCarbonBlockchainStore';
 
@@ -28,6 +29,8 @@ export function LiveDataProvider({ children }: LiveDataProviderProps) {
   const dataSource = useLiveStore((s) => s.dataSource);
   const deviceId = useLiveStore((s) => s.deviceId);
   const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
+  const dataMode = useLiveStore((s) => s.dataMode);
+  const offlineGraceStartedAt = useLiveStore((s) => s.offlineGraceStartedAt);
   const deviceOnline = useLiveStore((s) => s.deviceOnline);
   const retryNonce = useLiveStore((s) => s.retryNonce);
   const wasOfflineRef = useRef<boolean>(false);
@@ -144,6 +147,73 @@ export function LiveDataProvider({ children }: LiveDataProviderProps) {
   useEffect(() => {
     setFreshnessClockPaused(!appActive);
   }, [appActive]);
+
+  // Pastikan dataMode konsisten ketika deviceIdConfirmed berubah
+  useEffect(() => {
+    const store = useLiveStore.getState();
+    if (!ENABLE_DEMO_SIMULATOR) {
+      if (store.dataMode !== 'live' && store.dataMode !== 'offline_empty') {
+        store.setDataMode('offline_empty', null);
+      }
+      return;
+    }
+    if (!deviceIdConfirmed) {
+      if (store.dataMode !== 'demo_no_device') {
+        store.setDataMode('demo_no_device', null);
+      }
+      return;
+    }
+    if (store.dataMode === 'demo_no_device') {
+      store.setDataMode('demo_grace', Date.now());
+    }
+  }, [deviceIdConfirmed, deviceId]);
+
+  // Jalankan simulator data dummy saat mode demo_no_device atau demo_grace
+  useEffect(() => {
+    if (
+      !ENABLE_DEMO_SIMULATOR ||
+      (dataMode !== 'demo_no_device' && dataMode !== 'demo_grace')
+    ) {
+      stopDemoSimulator();
+      return;
+    }
+    return startDemoSimulator(2000);
+  }, [dataMode]);
+
+  // Grace period 30 detik (30_000 ms) saat perangkat masih offline setelah device_id dimasukkan
+  useEffect(() => {
+    if (!ENABLE_DEMO_SIMULATOR || !deviceIdConfirmed || dataMode !== 'demo_grace') {
+      return;
+    }
+    const startedAt = offlineGraceStartedAt ?? Date.now();
+    if (offlineGraceStartedAt === null) {
+      useLiveStore.getState().setDataMode('demo_grace', startedAt);
+    }
+
+    const expireIfElapsed = () => {
+      const current = useLiveStore.getState();
+      if (
+        current.deviceIdConfirmed &&
+        current.dataMode === 'demo_grace' &&
+        Date.now() - startedAt >= OFFLINE_GRACE_PERIOD_MS
+      ) {
+        stopDemoSimulator();
+        current.setDataMode('offline_empty');
+      }
+    };
+
+    const elapsed = Date.now() - startedAt;
+    const remaining = Math.max(0, OFFLINE_GRACE_PERIOD_MS - elapsed);
+    if (remaining === 0) {
+      expireIfElapsed();
+      return;
+    }
+
+    const timer = window.setTimeout(expireIfElapsed, remaining);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [deviceIdConfirmed, dataMode, offlineGraceStartedAt, appActive]);
 
   // Pertahankan koneksi MQTT tetap hidup selama deviceIdConfirmed aktif (baik mode tamu maupun login)
   // agar perpindahan fokus/tab tidak memutus socket dan menyebabkan data tertahan.

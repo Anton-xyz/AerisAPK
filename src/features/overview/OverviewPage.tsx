@@ -23,7 +23,7 @@ import { formatDiagnosticError, type Phase } from '@/data/schema';
 import { useThrottledValue } from '@/data/useThrottledValue';
 import { ErrorState, LiveValue, OverlappingAreaChart, Skeleton, StaggerItem } from '@/design';
 import { COLORS } from '@/design/tokens';
-import { AddDevicePrompt } from '@/features/devices/AddDevicePrompt';
+import { DataModeBanner } from '@/features/live/DataModeBanner';
 import { LazyTowerViewer } from '@/three/LazyTowerViewer';
 import { downloadManualBookPdf } from './manualBookUtils';
 
@@ -45,11 +45,11 @@ function formatPhaseLabel(phase: Phase | undefined): string {
     case 'regeneration':
       return 'Regen';
     case 'isolation':
-      return 'Pendinginan';
+      return 'Cooling';
     case 'harvest':
       return 'Harvest';
     case 'idle':
-      return 'Istirahat';
+      return 'Idle';
     case 'fault':
       return 'Fault';
   }
@@ -57,7 +57,6 @@ function formatPhaseLabel(phase: Phase | undefined): string {
 
 export function OverviewPage() {
   const nowMs = useNowMs();
-  const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
   const deviceOnline = useLiveStore((s) => s.deviceOnline);
   const lastUpdate = useLiveStore((s) => s.lastUpdate);
   const listenerError = useLiveStore((s) => s.listenerError);
@@ -147,11 +146,9 @@ export function OverviewPage() {
       ? '—'
       : isIdleMode
         ? 'IDLE · Standby'
-        : activeDetail === 'rest'
-          ? 'Rest'
-          : activeDetail === 'cooling'
-            ? 'Cooling'
-            : formatPhaseLabel(activePhase);
+        : activeDetail === 'cooling'
+          ? 'Cooling'
+          : formatPhaseLabel(activePhase);
 
   const statusText =
     devStatus.freshness === 'fresh'
@@ -200,12 +197,10 @@ export function OverviewPage() {
   const cellChartLabel =
     activeCellsCount === 1 ? (cell01Valid ? 'Suhu Unit 1' : 'Suhu Unit 2') : 'Suhu Unit';
 
-  if (!deviceIdConfirmed) {
-    return <AddDevicePrompt pageTitle="Ringkasan" />;
-  }
-
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 lg:gap-4 items-stretch">
+    <div className="flex flex-col gap-3.5">
+      <DataModeBanner />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 lg:gap-4 items-stretch">
       <div className="lg:col-span-7 flex flex-col gap-3.5 min-w-0">
         <StaggerItem index={0}>
           <section
@@ -467,6 +462,7 @@ export function OverviewPage() {
             document.body,
           )
         : null}
+    </div>
     </div>
   );
 }

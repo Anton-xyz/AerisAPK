@@ -33,7 +33,7 @@ import {
 } from '@/design';
 import { COLORS } from '@/design/tokens';
 import { BackfillBanner } from '@/features/backfill/BackfillStatus';
-import { AddDevicePrompt } from '@/features/devices/AddDevicePrompt';
+import { DataModeBanner } from '@/features/live/DataModeBanner';
 import { LiquidGlassLedSlider } from '@/features/live/LiquidGlassLedSlider';
 
 function formatRemainingMmSs(seconds: number | undefined): string | null {
@@ -109,7 +109,7 @@ function sliceByWindow(
   };
 }
 
-type CanonicalPhaseDetail = 'absorb' | 'regen' | 'cooling' | 'harvest' | 'rest' | 'idle';
+type CanonicalPhaseDetail = 'absorb' | 'regen' | 'cooling' | 'harvest' | 'idle';
 
 interface PendingPhaseLock {
   cmd: MqttCommand;
@@ -131,7 +131,7 @@ const PHASE_DETAIL_META: Record<
 > = {
   absorb: {
     label: 'Absorb',
-    stepLabel: '1/5',
+    stepLabel: '1/4',
     prevLabel: 'Idle',
     nextPhase: 'regen',
     nextLabel: 'Regen',
@@ -139,7 +139,7 @@ const PHASE_DETAIL_META: Record<
   },
   regen: {
     label: 'Regen',
-    stepLabel: '2/5',
+    stepLabel: '2/4',
     prevLabel: 'Absorb',
     nextPhase: 'cooling',
     nextLabel: 'Cooling',
@@ -147,7 +147,7 @@ const PHASE_DETAIL_META: Record<
   },
   cooling: {
     label: 'Cooling',
-    stepLabel: '3/5',
+    stepLabel: '3/4',
     prevLabel: 'Regen',
     nextPhase: 'harvest',
     nextLabel: 'Harvest',
@@ -155,24 +155,16 @@ const PHASE_DETAIL_META: Record<
   },
   harvest: {
     label: 'Harvest',
-    stepLabel: '4/5',
+    stepLabel: '4/4',
     prevLabel: 'Cooling',
-    nextPhase: 'rest',
-    nextLabel: 'Rest',
-    defaultSec: () => 90,
-  },
-  rest: {
-    label: 'Rest',
-    stepLabel: '5/5',
-    prevLabel: 'Harvest',
     nextPhase: 'idle',
     nextLabel: 'Idle',
-    defaultSec: () => 300,
+    defaultSec: () => 90,
   },
   idle: {
     label: 'Idle',
     stepLabel: 'Standby',
-    prevLabel: 'Rest',
+    prevLabel: 'Harvest',
     nextPhase: null,
     nextLabel: 'Absorb (Start)',
     defaultSec: () => null,
@@ -240,8 +232,6 @@ function getExpectedPhasesForCommand(
         case 'cooling':
           return ['harvest'];
         case 'harvest':
-          return ['rest'];
-        case 'rest':
           return ['idle'];
         default:
           return ['idle'];
@@ -262,7 +252,7 @@ export function LivePage() {
 
   const user = useAuthStore((s) => s.user);
   const isGuestSession = useLiveStore((s) => s.isGuestSession);
-  const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
+  const dataMode = useLiveStore((s) => s.dataMode);
   const dataSource = useLiveStore((s) => s.dataSource);
   const mqttClientConnected = useLiveStore((s) => s.mqttClientConnected);
   const rawSeries = useLiveStore((s) => s.series);
@@ -282,6 +272,8 @@ export function LivePage() {
   );
   const isDraggingLedRef = useRef(false);
   const ledDebounceTimerRef = useRef<number | null>(null);
+  const ledBrightnessHoldUntilRef = useRef<number>(0);
+  const ledAnimationHoldUntilRef = useRef<number>(0);
 
   const firmwareLedBrightness = systemSlot.data?.led_brightness;
   const firmwareLedAnimation = systemSlot.data?.led_animation;
@@ -313,13 +305,20 @@ export function LivePage() {
     };
   }, [pendingPhaseLock]);
   useEffect(() => {
-    if (firmwareLedBrightness !== undefined && !isDraggingLedRef.current) {
+    if (
+      firmwareLedBrightness !== undefined &&
+      !isDraggingLedRef.current &&
+      Date.now() >= ledBrightnessHoldUntilRef.current
+    ) {
       setLedBrightness(firmwareLedBrightness);
     }
   }, [firmwareLedBrightness, systemReceivedAtMs]);
 
   useEffect(() => {
-    if (firmwareLedAnimation !== undefined) {
+    if (
+      firmwareLedAnimation !== undefined &&
+      Date.now() >= ledAnimationHoldUntilRef.current
+    ) {
       setLedAnimation(firmwareLedAnimation);
     }
   }, [firmwareLedAnimation, systemReceivedAtMs]);
@@ -448,16 +447,13 @@ export function LivePage() {
     [series.cell02Temp, windowSec],
   );
 
-  if (!deviceIdConfirmed) {
-    return <AddDevicePrompt pageTitle="Pantau Langsung" />;
-  }
-
   const cell01Installed = isCellInstalled(c1Slot.data);
   const cell02Installed = isCellInstalled(c2Slot.data);
   const hasAnyCellData = Boolean(c1Slot.data || c2Slot.data);
 
   return (
     <div className="flex flex-col gap-4 pb-28 sm:pb-12">
+      <DataModeBanner />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h1 className="text-20 font-semibold text-on-surface">Pantau Langsung</h1>
@@ -816,20 +812,26 @@ export function LivePage() {
                         status={
                           cooldownSec > 0 || isPending
                             ? 'warn'
-                            : dataSource === 'mqtt' && mqttClientConnected
-                              ? 'ok'
-                              : 'offline'
+                            : dataMode !== 'live'
+                              ? 'offline'
+                              : dataSource === 'mqtt' && mqttClientConnected
+                                ? 'ok'
+                                : 'offline'
                         }
                         label={
                           isPending
                             ? 'Menunggu konfirmasi...'
                             : cooldownSec > 0
                               ? `Cooldown ${String(cooldownSec)} dtk`
-                              : dataSource === 'mqtt'
-                                ? mqttClientConnected
-                                  ? 'Siap'
-                                  : 'Terputus'
-                                : 'Mode pasif'
+                              : dataMode !== 'live'
+                                ? dataMode === 'offline_empty'
+                                  ? 'Offline'
+                                  : 'Mode Demo'
+                                : dataSource === 'mqtt'
+                                  ? mqttClientConnected
+                                    ? 'Siap'
+                                    : 'Terputus'
+                                  : 'Mode pasif'
                         }
                       />
                     }
@@ -887,7 +889,7 @@ export function LivePage() {
                             </span>
                             <span className="text-10 text-on-surface-muted">
                               {isIdleMode
-                                ? 'Tekan Start untuk memulai Absorb (Absorb → Regen → Cooling → Harvest → Rest → Idle).'
+                                ? 'Tekan Start untuk memulai Absorb (Absorb → Regen → Cooling → Harvest → Idle).'
                                 : `Urutan berikutnya: ${detailMeta?.label ?? ''} → ${detailMeta?.nextLabel ?? ''}.`}
                             </span>
                             {regenSkipNote ? (
@@ -924,6 +926,7 @@ export function LivePage() {
                                 isStartReady ? 'ring-1 ring-[#38BDF8]/60' : ''
                               }`}
                               disabled={
+                                dataMode !== 'live' ||
                                 dataSource !== 'mqtt' ||
                                 !mqttClientConnected ||
                                 isPending ||
@@ -1045,11 +1048,13 @@ export function LivePage() {
               <LiquidGlassLedSlider
                 value={ledBrightness}
                 animation={ledAnimation}
-                disabled={dataSource !== 'mqtt' || !mqttClientConnected}
+                disabled={dataMode !== 'live' || dataSource !== 'mqtt' || !mqttClientConnected}
                 statusHint={
-                  dataSource !== 'mqtt' || !mqttClientConnected
-                    ? 'Menunggu koneksi MQTT ke perangkat.'
-                    : undefined
+                  dataMode !== 'live'
+                    ? 'Kontrol perangkat nonaktif pada mode simulasi / offline.'
+                    : dataSource !== 'mqtt' || !mqttClientConnected
+                      ? 'Menunggu koneksi MQTT ke perangkat.'
+                      : undefined
                 }
                 onDragStart={() => {
                   isDraggingLedRef.current = true;
@@ -1060,12 +1065,15 @@ export function LivePage() {
                 }}
                 onChangeEnd={(finalVal) => {
                   isDraggingLedRef.current = false;
+                  ledBrightnessHoldUntilRef.current = Date.now() + 2000;
                   setLedBrightness(finalVal);
                   scheduleLedPublish(finalVal, true);
                 }}
                 onAnimationChange={(mode) => {
+                  ledAnimationHoldUntilRef.current = Date.now() + 2000;
                   setLedAnimation(mode);
                   void publishLedAnimationCommand(mode).catch((err: unknown) => {
+                    ledAnimationHoldUntilRef.current = 0;
                     setCmdError(err instanceof Error ? err.message : 'Gagal mengatur mode animasi LED.');
                   });
                 }}

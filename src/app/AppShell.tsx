@@ -3,12 +3,12 @@ import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import {
   Activity,
-  Box,
   Check,
   ChevronDown,
   Cpu,
   HeartPulse,
   LayoutDashboard,
+  Link2,
   Settings,
 } from 'lucide-react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
@@ -35,7 +35,7 @@ const DEV_LINKS = [
 const NAV_TABS = [
   { to: '/', label: 'Overview', icon: LayoutDashboard },
   { to: '/live', label: 'Live', icon: Activity },
-  { to: '/cells', label: 'Units', icon: Box },
+  { to: '/blockchain', label: 'Blockchain', icon: Link2 },
   { to: '/health', label: 'Health', icon: HeartPulse },
   { to: '/devices', label: 'Devices', icon: Cpu },
 ] as const;

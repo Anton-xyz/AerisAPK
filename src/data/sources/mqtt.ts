@@ -32,6 +32,10 @@ export function reconnectMqttIfDisconnected(): void {
 }
 
 export async function publishMqttCommand(command: MqttCommand): Promise<void> {
+  const { dataMode, deviceIdConfirmed } = useLiveStore.getState();
+  if (!deviceIdConfirmed || dataMode === 'demo_no_device') {
+    throw new Error('Perintah MQTT tidak tersedia pada mode simulasi tanpa Device ID.');
+  }
   if (!activeClient || !activeClient.connected || !activeDeviceId) {
     throw new Error('MQTT belum terhubung ke broker.');
   }
@@ -59,6 +63,10 @@ export interface MlRecipeCommandPayload {
 }
 
 export async function publishMlRecipeCommand(recipe: MlRecipeCommandPayload): Promise<void> {
+  const { dataMode, deviceIdConfirmed } = useLiveStore.getState();
+  if (!deviceIdConfirmed || dataMode !== 'live') {
+    throw new Error('Resep ML hanya dapat dikirim saat perangkat live terhubung.');
+  }
   if (!activeClient || !activeClient.connected) {
     throw new Error('MQTT belum terhubung ke broker. Periksa koneksi jaringan.');
   }
@@ -87,6 +95,10 @@ export async function publishMlRecipeCommand(recipe: MlRecipeCommandPayload): Pr
 }
 
 export async function publishLedBrightnessCommand(brightness: number): Promise<void> {
+  const { dataMode, deviceIdConfirmed } = useLiveStore.getState();
+  if (!deviceIdConfirmed || dataMode !== 'live') {
+    throw new Error('Kontrol LED hanya aktif saat perangkat live terhubung.');
+  }
   if (!activeClient || !activeClient.connected) {
     throw new Error('MQTT belum terhubung ke broker. Periksa koneksi jaringan.');
   }
@@ -115,6 +127,10 @@ export async function publishLedBrightnessCommand(brightness: number): Promise<v
 }
 
 export async function publishLedAnimationCommand(animation: LedAnimationMode): Promise<void> {
+  const { dataMode, deviceIdConfirmed } = useLiveStore.getState();
+  if (!deviceIdConfirmed || dataMode !== 'live') {
+    throw new Error('Kontrol LED hanya aktif saat perangkat live terhubung.');
+  }
   if (!activeClient || !activeClient.connected) {
     throw new Error('MQTT belum terhubung ke broker. Periksa koneksi jaringan.');
   }
@@ -312,6 +328,25 @@ export const mqttSource: DataSourceAdapter = {
         const s = useLiveStore.getState();
         const msgTs = extractTs(parsed);
 
+        if (s.dataMode !== 'live') {
+          if (packet.retain) {
+            return;
+          }
+
+          const isLwtOffline =
+            node === 'connection' &&
+            typeof parsed === 'object' &&
+            parsed !== null &&
+            (parsed as { online?: unknown }).online === false;
+          if (isLwtOffline) {
+            s.setRealDeviceOnline(false);
+            return;
+          }
+
+          // Paket live pertama dari perangkat: bersihkan data dummy lalu masuk mode live
+          s.promoteToLiveMode();
+        }
+
         // Jangan timpa data live yang lebih baru dengan pesan retained lama,
         // tetapi tetap izinkan pesan retained terbaru saat sesi baru connect/reconnect.
         if (packet.retain) {
@@ -328,7 +363,7 @@ export const mqttSource: DataSourceAdapter = {
           liveReceivedThisConn.add(node);
         }
 
-        s.applyRawNode(node, parsed);
+        useLiveStore.getState().applyRawNode(node, parsed);
 
         // Setiap pesan live (non-retained) pada topik telemetri/status/system menandakan
         // perangkat aktif online dan memperbarui lastUpdate dengan waktu terima lokal.

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, History, Link2 } from 'lucide-react';
+import { AlertTriangle, History } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
 import { formatCo2Pp } from '@/data/co2Display';
@@ -15,7 +15,7 @@ import {
   WidgetCard,
   type StatusKind,
 } from '@/design';
-import { AddDevicePrompt } from '@/features/devices/AddDevicePrompt';
+import { DataModeBanner } from '@/features/live/DataModeBanner';
 import { useLinUcb } from '@/features/ml/useLinUcbStore';
 
 function sensorStatusLabel(st: SensorStatus | undefined, invalid: boolean): string {
@@ -63,6 +63,7 @@ export function HealthPage() {
   const env = useLiveStore((s) => s.environment);
   const cell01 = useLiveStore((s) => s.cell_01);
   const cell02 = useLiveStore((s) => s.cell_02);
+  const connection = useLiveStore((s) => s.connection);
   const pressure = useLiveStore((s) => s.pressure);
   const systemData = useLiveStore((s) => s.system.data);
   const diagnostics = useLiveStore((s) => s.diagnostics);
@@ -141,16 +142,13 @@ export function HealthPage() {
     },
   ];
 
-  if (!deviceIdConfirmed) {
-    return <AddDevicePrompt pageTitle="Kondisi Alat" />;
-  }
-
   const recentFive = [...learningHistory].reverse().slice(0, 5);
   const co2LiveDisplay =
     env.data?.co2_valid ? formatCo2Pp(env.data.co2_ppm) : '—';
 
   return (
     <div className="flex flex-col gap-4">
+      <DataModeBanner />
       <h1 className="text-20 font-semibold text-on-surface">Kondisi Alat</h1>
 
       {/* Hero: Ringkasan kondisi alat */}
@@ -190,6 +188,91 @@ export function HealthPage() {
           }`}
         />
       </StaggerItem>
+
+      {/* Status Koneksi Dual-ESP (ESP 1 Gateway & ESP 2 Controller) */}
+      {(() => {
+        const connData = connection.data;
+        const esp1Online =
+          connData?.online === true && devStatus.online && devStatus.freshness === 'fresh';
+        const esp1Rssi =
+          connData && Number.isFinite(connData.wifi_rssi_dbm)
+            ? `${String(connData.wifi_rssi_dbm)} dBm`
+            : '—';
+        const esp1Fw =
+          connData?.fw_version && connData.fw_version !== '—' ? connData.fw_version : '—';
+
+        const diagErrors = diagnostics.data?.errors ?? [];
+        const hasEsp2OfflineErr = diagErrors.includes('esp2_espnow_offline');
+        const esp2State: 'online' | 'offline' | 'unknown' = !esp1Online
+          ? 'unknown'
+          : connData.esp2_online === true && !hasEsp2OfflineErr
+            ? 'online'
+            : 'offline';
+
+        return (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <Panel
+              title="ESP 1 — Gateway"
+              rightSlot={
+                <StatusPill
+                  status={esp1Online ? 'ok' : 'offline'}
+                  label={esp1Online ? 'Online' : 'Offline'}
+                />
+              }
+            >
+              <div className="flex flex-col gap-1.5 text-12">
+                <span className="text-on-surface-muted">WiFi / MQTT / Base (38-pin)</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 tabular-nums">
+                  <span className="text-on-surface-muted">
+                    RSSI WiFi: <strong className="font-medium text-on-surface">{esp1Rssi}</strong>
+                  </span>
+                  <span className="text-on-surface-muted truncate">
+                    FW: <strong className="font-medium text-on-surface">{esp1Fw}</strong>
+                  </span>
+                </div>
+              </div>
+            </Panel>
+
+            <Panel
+              title="ESP 2 — Controller"
+              rightSlot={
+                <StatusPill
+                  status={esp2State === 'online' ? 'ok' : 'offline'}
+                  label={
+                    esp2State === 'online'
+                      ? 'Online'
+                      : esp2State === 'unknown'
+                        ? 'Menunggu ESP 1'
+                        : 'Offline'
+                  }
+                />
+              }
+            >
+              <div className="flex flex-col gap-1.5 text-12">
+                <span className="text-on-surface-muted">Sensor &amp; Aktuator (30-pin)</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-on-surface-muted">Link: ESP-NOW (via ESP 1)</span>
+                  <span
+                    className={`font-medium ${
+                      esp2State === 'online'
+                        ? 'text-success'
+                        : esp2State === 'unknown'
+                          ? 'text-on-surface-muted'
+                          : 'text-error'
+                    }`}
+                  >
+                    {esp2State === 'online'
+                      ? 'Aktif'
+                      : esp2State === 'unknown'
+                        ? 'Menunggu ESP 1'
+                        : 'Tidak merespons >15 dtk'}
+                  </span>
+                </div>
+              </div>
+            </Panel>
+          </div>
+        );
+      })()}
 
       {/* Optimizer Siklus (LinUCB) */}
       <StaggerItem index={1}>
@@ -769,21 +852,13 @@ export function HealthPage() {
                 )}
               </Panel>
 
-              {/* Quick access to History & Carbon Blockchain */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3">
-                <Link to="/history" className="block">
-                  <Button variant="secondary" className="w-full min-h-[48px] justify-start">
-                    <History className="h-4 w-4 text-info" strokeWidth={1.75} aria-hidden="true" />
-                    <span>Riwayat &amp; Unduh Data</span>
-                  </Button>
-                </Link>
-                <Link to="/blockchain" className="block">
-                  <Button variant="secondary" className="w-full min-h-[48px] justify-start">
-                    <Link2 className="h-4 w-4 text-info" strokeWidth={1.75} aria-hidden="true" />
-                    <span>Carbon Blockchain</span>
-                  </Button>
-                </Link>
-              </div>
+              {/* Quick access to History */}
+              <Link to="/history" className="block">
+                <Button variant="secondary" className="w-full min-h-[48px] justify-start">
+                  <History className="h-4 w-4 text-info" strokeWidth={1.75} aria-hidden="true" />
+                  <span>Riwayat &amp; Unduh Data</span>
+                </Button>
+              </Link>
             </div>
           </ScrollReveal>
         </div>

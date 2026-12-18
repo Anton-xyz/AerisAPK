@@ -36,6 +36,12 @@
 @tailwind components;
 @tailwind utilities;
 
+:root,
+html,
+body {
+  color-scheme: dark;
+}
+
 :root {
   /* Surface */
   --color-background: #0a0b0e;

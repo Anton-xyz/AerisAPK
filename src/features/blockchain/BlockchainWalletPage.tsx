@@ -2,8 +2,7 @@ import { useMemo, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import { ArrowLeft, Download, RotateCcw, ShieldCheck } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Download, RotateCcw, ShieldCheck } from 'lucide-react';
 import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
 import { formatCo2Pp } from '@/data/co2Display';
 import { useLiveStore } from '@/data/liveStore';
@@ -17,7 +16,7 @@ import {
   verifyBlockchainIntegrity,
   type BlockchainIntegrityResult,
 } from '@/features/blockchain/useCarbonBlockchainStore';
-import { AddDevicePrompt } from '@/features/devices/AddDevicePrompt';
+import { DataModeBanner } from '@/features/live/DataModeBanner';
 
 function formatTime(iso: string): string {
   const d = new Date(iso);
@@ -28,7 +27,6 @@ function formatTime(iso: string): string {
 export function BlockchainWalletPage() {
   const nowMs = useNowMs();
   const deviceId = useLiveStore((s) => s.deviceId);
-  const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
   const mqttClientConnected = useLiveStore((s) => s.mqttClientConnected);
   const deviceOnline = useLiveStore((s) => s.deviceOnline);
   const lastUpdate = useLiveStore((s) => s.lastUpdate);
@@ -138,21 +136,12 @@ export function BlockchainWalletPage() {
     }
   };
 
-  if (!deviceIdConfirmed) {
-    return <AddDevicePrompt pageTitle="Carbon Blockchain" />;
-  }
-
   return (
     <div className="flex flex-col gap-4">
+      <DataModeBanner />
       {/* Header Halaman */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-20 font-semibold text-on-surface">Carbon Blockchain</h1>
-        <Link to="/health">
-          <Button variant="secondary" size="sm">
-            <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-            <span>Kembali</span>
-          </Button>
-        </Link>
       </div>
 
       {/* Grid 3 Kartu Metrik Utama */}

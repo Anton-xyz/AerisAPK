@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { normalizeDeviceId } from '@/data/deviceIdValidation';
 import { getLazyFirestore } from '@/data/firebase';
-import { useLiveStore } from '@/data/liveStore';
+import { ENABLE_DEMO_SIMULATOR, useLiveStore } from '@/data/liveStore';
 
 export interface SavedDevice {
   id: string;
@@ -96,7 +96,12 @@ function syncLiveStoreDevice(activeId: string | null): void {
     }
   } else {
     live.resetTelemetry();
-    useLiveStore.setState({ deviceIdConfirmed: false, deviceOnline: null });
+    useLiveStore.setState({
+      deviceIdConfirmed: false,
+      deviceOnline: null,
+      dataMode: ENABLE_DEMO_SIMULATOR ? 'demo_no_device' : 'offline_empty',
+      offlineGraceStartedAt: null,
+    });
   }
 }
 

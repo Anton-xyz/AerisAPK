@@ -5,6 +5,7 @@ export type SensorStatus = 'valid' | 'invalid' | 'disconnected' | 'not_installed
 
 export interface ConnectionData {
   online: boolean;
+  esp2_online?: boolean;
   wifi_rssi_dbm: number;
   mqtt_connected: boolean;
   uptime_s: number;
@@ -50,7 +51,7 @@ export interface PressureData {
 export type PtcMode = 'auto' | 'manual_on' | 'manual_off';
 export type LedAnimationMode = 'meteor' | 'breathing' | 'solid' | 'scanner' | 'rainbow' | 'off';
 
-export type PhaseDetail = 'absorb' | 'regen' | 'cooling' | 'harvest' | 'rest' | 'idle' | 'standby';
+export type PhaseDetail = 'absorb' | 'regen' | 'cooling' | 'harvest' | 'idle' | 'standby';
 
 export interface SystemData {
   phase_summary: Phase;
@@ -257,10 +258,13 @@ export function parseConnectionData(raw: unknown): ValidationResult<ConnectionDa
         ? raw['ssid']
         : undefined;
 
+  const esp2Online = isBool(raw['esp2_online']) ? raw['esp2_online'] : undefined;
+
   return {
     ok: true,
     data: {
       online: raw['online'],
+      ...(esp2Online !== undefined ? { esp2_online: esp2Online } : {}),
       wifi_rssi_dbm: raw['wifi_rssi_dbm'],
       mqtt_connected: raw['mqtt_connected'],
       uptime_s: raw['uptime_s'],
@@ -410,15 +414,15 @@ const VALID_PHASE_DETAILS = new Set<PhaseDetail>([
   'regen',
   'cooling',
   'harvest',
-  'rest',
   'idle',
   'standby',
 ]);
 
 function normalizePhaseDetail(raw: unknown): PhaseDetail | undefined {
   if (typeof raw !== 'string') return undefined;
-  const cleaned = raw.trim().toLowerCase() as PhaseDetail;
-  return VALID_PHASE_DETAILS.has(cleaned) ? cleaned : undefined;
+  const cleaned = raw.trim().toLowerCase();
+  if (cleaned === 'rest') return 'idle';
+  return VALID_PHASE_DETAILS.has(cleaned as PhaseDetail) ? (cleaned as PhaseDetail) : undefined;
 }
 
 function readOptionalStr(raw: Record<string, unknown>, key: string): string | undefined {

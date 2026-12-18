@@ -34,6 +34,11 @@ import {
   smoothTelemetryValue,
 } from '@/data/telemetrySmoothing';
 
+export type DataMode = 'demo_no_device' | 'demo_grace' | 'offline_empty' | 'live';
+export const ENABLE_DEMO_SIMULATOR: boolean =
+  import.meta.env.VITE_ENABLE_DEMO_SIMULATOR === 'true';
+export const OFFLINE_GRACE_PERIOD_MS = 30_000;
+
 export type NodeKey =
   | 'connection'
   | 'environment'
@@ -105,6 +110,10 @@ export interface LiveStoreState {
   pendingGuestDevice: { id: string; label?: string } | null;
   dataSource: DataSourceKind;
   demoMode: boolean;
+  dataMode: DataMode;
+  offlineGraceStartedAt: number | null;
+  realDeviceOnline: boolean | null;
+  realLastUpdate: string | null;
 
   internetOnline: boolean;
   firebaseConnected: boolean;
@@ -137,13 +146,17 @@ export interface LiveStoreState {
   setPendingGuestDevice: (device: { id: string; label?: string } | null) => void;
   setDataSource: (source: DataSourceKind) => void;
   setDemoMode: (enabled: boolean) => void;
+  setDataMode: (mode: DataMode, graceStartedAt?: number | null) => void;
+  setRealDeviceOnline: (online: boolean | null) => void;
+  setRealLastUpdate: (ts: string | null) => void;
+  promoteToLiveMode: () => void;
   setInternetOnline: (online: boolean) => void;
   setFirebaseConnected: (connected: boolean) => void;
   setMqttClientConnected: (connected: boolean) => void;
   setDeviceOnline: (online: boolean | null) => void;
   setListenerError: (err: string | null) => void;
-  applyRawNode: (node: NodeKey, raw: unknown) => void;
-  applyRawLastUpdate: (raw: unknown) => void;
+  applyRawNode: (node: NodeKey, raw: unknown, options?: { isDemo?: boolean }) => void;
+  applyRawLastUpdate: (raw: unknown, options?: { isDemo?: boolean }) => void;
   retryConnection: () => void;
   resetTelemetry: () => void;
 }
@@ -161,6 +174,10 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
   pendingGuestDevice: null,
   dataSource: INITIAL_DATA_SOURCE,
   demoMode: false,
+  dataMode: ENABLE_DEMO_SIMULATOR ? 'demo_no_device' : 'offline_empty',
+  offlineGraceStartedAt: null,
+  realDeviceOnline: null,
+  realLastUpdate: null,
 
   internetOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
   firebaseConnected: false,
@@ -185,8 +202,17 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
   series: createInitialSeries(),
 
   setDeviceId: (id) => {
-    set({
+    set((state) => ({
       deviceId: normalizeDeviceId(id),
+      dataMode: !ENABLE_DEMO_SIMULATOR
+        ? 'offline_empty'
+        : state.deviceIdConfirmed
+          ? 'demo_grace'
+          : 'demo_no_device',
+      offlineGraceStartedAt:
+        ENABLE_DEMO_SIMULATOR && state.deviceIdConfirmed ? Date.now() : null,
+      realDeviceOnline: null,
+      realLastUpdate: null,
       connection: emptySlot(),
       environment: emptySlot(),
       cell_01: emptySlot(),
@@ -201,7 +227,7 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
       lastValidTs: emptyLastValid(),
       phaseHistory: { cell_01: [], cell_02: [] },
       series: createInitialSeries(),
-    });
+    }));
   },
 
   confirmDeviceId: (id) => {
@@ -211,6 +237,10 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
     set({
       deviceId: cleaned,
       deviceIdConfirmed: true,
+      dataMode: ENABLE_DEMO_SIMULATOR ? 'demo_grace' : 'offline_empty',
+      offlineGraceStartedAt: ENABLE_DEMO_SIMULATOR ? Date.now() : null,
+      realDeviceOnline: null,
+      realLastUpdate: null,
       connection: emptySlot(),
       environment: emptySlot(),
       cell_01: emptySlot(),
@@ -285,6 +315,85 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
     });
   },
 
+  setDataMode: (mode, graceStartedAt) => {
+    set((state) => ({
+      dataMode: mode,
+      ...(graceStartedAt !== undefined ? { offlineGraceStartedAt: graceStartedAt } : {}),
+      ...(mode === 'live' ? { offlineGraceStartedAt: null } : {}),
+      ...(mode === 'demo_no_device' ? { offlineGraceStartedAt: null } : {}),
+      ...(mode === 'offline_empty' && state.dataMode !== 'offline_empty'
+        ? {
+            connection: emptySlot(),
+            environment: emptySlot(),
+            cell_01: emptySlot(),
+            cell_02: emptySlot(),
+            pressure: emptySlot(),
+            system: emptySlot(),
+            diagnostics: emptySlot(),
+            ml: emptySlot(),
+            lastUpdate: null,
+            lastUpdateError: null,
+            deviceOnline: false,
+            lastValidTs: emptyLastValid(),
+            phaseHistory: { cell_01: [], cell_02: [] },
+            series: createInitialSeries(),
+          }
+        : (mode === 'demo_no_device' || mode === 'demo_grace') &&
+            (state.dataMode === 'live' || state.dataMode === 'offline_empty')
+          ? {
+              connection: emptySlot(),
+              environment: emptySlot(),
+              cell_01: emptySlot(),
+              cell_02: emptySlot(),
+              pressure: emptySlot(),
+              system: emptySlot(),
+              diagnostics: emptySlot(),
+              ml: emptySlot(),
+              lastUpdate: null,
+              lastUpdateError: null,
+              deviceOnline: null,
+              lastValidTs: emptyLastValid(),
+              phaseHistory: { cell_01: [], cell_02: [] },
+              series: createInitialSeries(),
+            }
+          : {}),
+    }));
+  },
+
+  setRealDeviceOnline: (online) => {
+    set({ realDeviceOnline: online });
+  },
+
+  setRealLastUpdate: (ts) => {
+    set({ realLastUpdate: ts });
+  },
+
+  promoteToLiveMode: () => {
+    set((state) => {
+      if (state.dataMode === 'live') {
+        return {};
+      }
+      return {
+        dataMode: 'live',
+        offlineGraceStartedAt: null,
+        connection: emptySlot(),
+        environment: emptySlot(),
+        cell_01: emptySlot(),
+        cell_02: emptySlot(),
+        pressure: emptySlot(),
+        system: emptySlot(),
+        diagnostics: emptySlot(),
+        ml: emptySlot(),
+        lastUpdate: null,
+        lastUpdateError: null,
+        deviceOnline: null,
+        lastValidTs: emptyLastValid(),
+        phaseHistory: { cell_01: [], cell_02: [] },
+        series: createInitialSeries(),
+      };
+    });
+  },
+
   setInternetOnline: (online) => {
     set({ internetOnline: online });
   },
@@ -305,13 +414,24 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
     set({ listenerError: err });
   },
 
-  applyRawNode: (node, raw) => {
+  applyRawNode: (node, raw, options) => {
+    const isDemo = options?.isDemo === true;
+    if (isDemo) {
+      if (!ENABLE_DEMO_SIMULATOR) {
+        return;
+      }
+      const currentMode = useLiveStore.getState().dataMode;
+      if (currentMode === 'live' || currentMode === 'offline_empty') {
+        return;
+      }
+    }
     const now = Date.now();
     if (raw === null || raw === undefined) {
       set((state) => ({
         ...state,
         [node]: emptySlot(),
         deviceOnline: node === 'connection' ? null : state.deviceOnline,
+        ...(node === 'connection' && !isDemo ? { realDeviceOnline: null } : {}),
       }));
       return;
     }
@@ -323,12 +443,14 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
           set({
             connection: { data: null, invalid: true, error: res.error, receivedAtMs: now },
             deviceOnline: null,
+            ...(!isDemo ? { realDeviceOnline: null } : {}),
           });
           return;
         }
         set({
           connection: { data: res.data, invalid: false, error: null, receivedAtMs: now },
           deviceOnline: res.data.online,
+          ...(!isDemo ? { realDeviceOnline: res.data.online } : {}),
         });
         return;
       }
@@ -348,36 +470,42 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
           const dtMs = prevSlot.receivedAtMs !== null ? now - prevSlot.receivedAtMs : 2000;
 
           const co2Val = d.co2_valid
-            ? isDuplicateSeq
-              ? (prevSlot.data?.co2_ppm ?? d.co2_ppm)
-              : smoothTelemetryValue(
-                  prevSlot.data?.co2_valid ? prevSlot.data.co2_ppm : null,
-                  d.co2_ppm,
-                  dtMs,
-                  CO2_SMOOTHING_CONFIG,
-                )
+            ? isDemo
+              ? d.co2_ppm
+              : isDuplicateSeq
+                ? (prevSlot.data?.co2_ppm ?? d.co2_ppm)
+                : smoothTelemetryValue(
+                    prevSlot.data?.co2_valid ? prevSlot.data.co2_ppm : null,
+                    d.co2_ppm,
+                    dtMs,
+                    CO2_SMOOTHING_CONFIG,
+                  )
             : null;
 
           const tempVal = d.dht_valid
-            ? isDuplicateSeq
-              ? (prevSlot.data?.temperature_c ?? d.temperature_c)
-              : smoothTelemetryValue(
-                  prevSlot.data?.dht_valid ? prevSlot.data.temperature_c : null,
-                  d.temperature_c,
-                  dtMs,
-                  ENV_TEMP_SMOOTHING_CONFIG,
-                )
+            ? isDemo
+              ? d.temperature_c
+              : isDuplicateSeq
+                ? (prevSlot.data?.temperature_c ?? d.temperature_c)
+                : smoothTelemetryValue(
+                    prevSlot.data?.dht_valid ? prevSlot.data.temperature_c : null,
+                    d.temperature_c,
+                    dtMs,
+                    ENV_TEMP_SMOOTHING_CONFIG,
+                  )
             : null;
 
           const rhVal = d.dht_valid
-            ? isDuplicateSeq
-              ? (prevSlot.data?.humidity_rh ?? d.humidity_rh)
-              : smoothTelemetryValue(
-                  prevSlot.data?.dht_valid ? prevSlot.data.humidity_rh : null,
-                  d.humidity_rh,
-                  dtMs,
-                  HUMIDITY_SMOOTHING_CONFIG,
-                )
+            ? isDemo
+              ? d.humidity_rh
+              : isDuplicateSeq
+                ? (prevSlot.data?.humidity_rh ?? d.humidity_rh)
+                : smoothTelemetryValue(
+                    prevSlot.data?.dht_valid ? prevSlot.data.humidity_rh : null,
+                    d.humidity_rh,
+                    dtMs,
+                    HUMIDITY_SMOOTHING_CONFIG,
+                  )
             : null;
 
           const smoothedData: EnvironmentData = {
@@ -423,17 +551,21 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
           const prevTemp =
             prevSlot.data?.sensor_status === 'valid' ? prevSlot.data.temperature_c : null;
           const isOutlier =
-            d.sensor_status === 'valid' && isDs18b20Outlier(d.temperature_c, prevTemp);
+            !isDemo &&
+            d.sensor_status === 'valid' &&
+            isDs18b20Outlier(d.temperature_c, prevTemp);
           const tempVal =
             d.sensor_status === 'valid'
-              ? isDuplicateSeq || isOutlier
-                ? prevTemp
-                : smoothTelemetryValue(
-                    prevTemp,
-                    d.temperature_c,
-                    dtMs,
-                    CELL_TEMP_SMOOTHING_CONFIG,
-                  )
+              ? isDemo
+                ? d.temperature_c
+                : isDuplicateSeq || isOutlier
+                  ? prevTemp
+                  : smoothTelemetryValue(
+                      prevTemp,
+                      d.temperature_c,
+                      dtMs,
+                      CELL_TEMP_SMOOTHING_CONFIG,
+                    )
               : null;
 
           const smoothedData: CellData = {
@@ -560,9 +692,23 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
     }
   },
 
-  applyRawLastUpdate: (raw) => {
+  applyRawLastUpdate: (raw, options) => {
+    const isDemo = options?.isDemo === true;
+    if (isDemo) {
+      if (!ENABLE_DEMO_SIMULATOR) {
+        return;
+      }
+      const currentMode = useLiveStore.getState().dataMode;
+      if (currentMode === 'live' || currentMode === 'offline_empty') {
+        return;
+      }
+    }
     if (raw === null || raw === undefined) {
-      set({ lastUpdate: null, lastUpdateError: null });
+      set({
+        lastUpdate: null,
+        lastUpdateError: null,
+        ...(!isDemo ? { realLastUpdate: null } : {}),
+      });
       return;
     }
     const res = parseLastUpdate(raw);
@@ -570,7 +716,11 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
       set({ lastUpdate: null, lastUpdateError: res.error });
       return;
     }
-    set({ lastUpdate: res.data, lastUpdateError: null });
+    set({
+      lastUpdate: res.data,
+      lastUpdateError: null,
+      ...(!isDemo ? { realLastUpdate: res.data } : {}),
+    });
   },
 
   retryConnection: () => {
@@ -594,6 +744,8 @@ export const useLiveStore = create<LiveStoreState>((set) => ({
       lastUpdateError: null,
       listenerError: null,
       deviceOnline: null,
+      realDeviceOnline: null,
+      realLastUpdate: null,
       lastValidTs: emptyLastValid(),
       phaseHistory: { cell_01: [], cell_02: [] },
       series: createInitialSeries(),

@@ -1,103 +1,253 @@
-import { useLiveStore } from '@/data/liveStore';
-import type { Phase } from '@/data/schema';
+import { ENABLE_DEMO_SIMULATOR, useLiveStore } from '@/data/liveStore';
+import type { Phase, PhaseDetail } from '@/data/schema';
 
-const CYCLE: ReadonlyArray<{ c1: Phase; c2: Phase; summary: Phase }> = [
-  { c1: 'capture', c2: 'regeneration', summary: 'capture' },
-  { c1: 'isolation', c2: 'harvest', summary: 'isolation' },
-  { c1: 'regeneration', c2: 'capture', summary: 'regeneration' },
-  { c1: 'harvest', c2: 'isolation', summary: 'harvest' },
-  { c1: 'idle', c2: 'capture', summary: 'capture' },
+const CYCLE: ReadonlyArray<{
+  phase: Phase;
+  detail: Exclude<PhaseDetail, 'standby'>;
+  ticks: number;
+  totalSec: number;
+}> = [
+  { phase: 'capture', detail: 'absorb', ticks: 15, totalSec: 2700 },
+  { phase: 'regeneration', detail: 'regen', ticks: 45, totalSec: 600 },
+  { phase: 'isolation', detail: 'cooling', ticks: 30, totalSec: 120 },
+  { phase: 'harvest', detail: 'harvest', ticks: 15, totalSec: 90 },
+  { phase: 'idle', detail: 'idle', ticks: 12, totalSec: 0 },
 ];
 
+const TOTAL_CYCLE_TICKS = CYCLE.reduce((sum, step) => sum + step.ticks, 0);
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function lerp(start: number, end: number, t: number): number {
+  const clamped = clamp(t, 0, 1);
+  return start + (end - start) * clamped;
+}
+
+function easeInOut(t: number): number {
+  const c = clamp(t, 0, 1);
+  return 0.5 - 0.5 * Math.cos(Math.PI * c);
+}
+
+function computeBaseCellTemp(
+  detail: Exclude<PhaseDetail, 'standby'>,
+  envTemp: number,
+  progress: number,
+): number {
+  const ambientUnit = envTemp + 0.8;
+  switch (detail) {
+    case 'absorb':
+      return ambientUnit + Math.sin(progress * Math.PI) * 0.5;
+    case 'regen':
+      return lerp(ambientUnit, 85.0, easeInOut(progress));
+    case 'cooling':
+      return lerp(85.0, 50.0, easeInOut(progress));
+    case 'harvest':
+      return lerp(50.0, 35.0, easeInOut(progress));
+    case 'idle':
+      return lerp(35.0, ambientUnit, easeInOut(progress));
+  }
+}
+
+export interface DemoSample {
+  readonly phase: Phase;
+  readonly detail: Exclude<PhaseDetail, 'standby'>;
+  readonly totalSec: number;
+  readonly tickInPhase: number;
+  readonly ticksInPhase: number;
+  readonly envTemp: number;
+  readonly humidity: number;
+  readonly co2: number;
+  readonly c1Temp: number;
+  readonly c2Temp: number;
+  readonly completedCycles: number;
+}
+
+export function generateDemoSample(tick: number): DemoSample {
+  const cycleTick = ((tick % TOTAL_CYCLE_TICKS) + TOTAL_CYCLE_TICKS) % TOTAL_CYCLE_TICKS;
+  let offset = cycleTick;
+  let step: (typeof CYCLE)[number] = CYCLE[0] ?? {
+    phase: 'capture',
+    detail: 'absorb',
+    ticks: 15,
+    totalSec: 2700,
+  };
+  for (const candidate of CYCLE) {
+    if (offset < candidate.ticks) {
+      step = candidate;
+      break;
+    }
+    offset -= candidate.ticks;
+  }
+
+  const tickInPhase = offset;
+  const progress = tickInPhase / Math.max(1, step.ticks - 1);
+
+  // Lingkungan tropis normal & stabil (tanpa akumulasi antar tick)
+  const envTemp = Number(
+    clamp(28.5 + Math.sin(tick * 0.06) * 1.1 + Math.cos(tick * 0.025) * 0.35, 26.5, 30.5).toFixed(1),
+  );
+  const humidity = Number(
+    clamp(63.5 + Math.cos(tick * 0.05) * 4.5 + Math.sin(tick * 0.03) * 1.8, 55.0, 72.0).toFixed(1),
+  );
+  const co2 = Math.round(
+    clamp(485 + Math.sin(tick * 0.07) * 42 + Math.cos(tick * 0.03) * 18, 420, 580),
+  );
+
+  // Suhu Unit 1 & Unit 2 diturunkan dari baseCellTemp yang sama dengan selisih 0.45..1.15 °C
+  const baseCellTemp = computeBaseCellTemp(step.detail, envTemp, progress);
+  const unitSpread = 0.8 + Math.sin(tick * 0.17) * 0.35;
+  const c1Temp = Number(clamp(baseCellTemp, 26.5, 92.0).toFixed(1));
+  const c2Temp = Number(clamp(baseCellTemp + unitSpread, 26.5, 92.0).toFixed(1));
+
+  return {
+    phase: step.phase,
+    detail: step.detail,
+    totalSec: step.totalSec,
+    tickInPhase,
+    ticksInPhase: step.ticks,
+    envTemp,
+    humidity,
+    co2,
+    c1Temp,
+    c2Temp,
+    completedCycles: Math.floor(tick / TOTAL_CYCLE_TICKS),
+  };
+}
+
+let activeTimerId: number | null = null;
+
+export function stopDemoSimulator(): void {
+  if (activeTimerId !== null) {
+    window.clearInterval(activeTimerId);
+    activeTimerId = null;
+  }
+}
+
 export function startDemoSimulator(intervalMs = 2000): () => void {
+  stopDemoSimulator();
+  if (!ENABLE_DEMO_SIMULATOR) {
+    return () => undefined;
+  }
+
   let seq = 1;
   let tick = 0;
 
   const emit = () => {
     const store = useLiveStore.getState();
+    if (store.dataMode === 'live' || store.dataMode === 'offline_empty') {
+      return;
+    }
+
     const nowIso = new Date().toISOString();
-    const cycleIdx = Math.floor(tick / 6) % CYCLE.length;
-    const step = CYCLE[cycleIdx] ?? { c1: 'capture', c2: 'regeneration', summary: 'capture' };
+    const sample = generateDemoSample(tick);
+    const demoOpts = { isDemo: true } as const;
 
-    // Simulasi sensor sesekali invalid pada tick tertentu untuk menguji UI jujur
-    const injectInvalid = tick > 0 && tick % 19 === 0;
+    store.applyRawNode(
+      'connection',
+      {
+        online: true,
+        wifi_rssi_dbm: -56 - (tick % 5),
+        mqtt_connected: true,
+        uptime_s: 3600 + tick * 2,
+        fw_version: 't2-demo-3.5.2',
+      },
+      demoOpts,
+    );
 
-    const co2 = Math.round(540 + Math.sin(tick * 0.35) * 115 + Math.cos(tick * 0.13) * 28);
-    const envTemp = Number((28.4 + Math.sin(tick * 0.15) * 1.4).toFixed(1));
-    const humidity = Number((61.5 + Math.cos(tick * 0.18) * 4.5).toFixed(1));
+    store.applyRawNode(
+      'environment',
+      {
+        co2_ppm: sample.co2,
+        temperature_c: sample.envTemp,
+        humidity_rh: sample.humidity,
+        co2_valid: true,
+        dht_valid: true,
+        ts: nowIso,
+        seq,
+      },
+      demoOpts,
+    );
 
-    const c1Temp =
-      step.c1 === 'regeneration'
-        ? Number((82.5 + Math.sin(tick * 0.4) * 3.2).toFixed(1))
-        : Number((31.2 + Math.cos(tick * 0.3) * 1.8).toFixed(1));
+    store.applyRawNode(
+      'cell_01',
+      {
+        temperature_c: sample.c1Temp,
+        phase: sample.phase,
+        sensor_status: 'valid',
+        ts: nowIso,
+        seq,
+      },
+      demoOpts,
+    );
 
-    const c2Temp =
-      step.c2 === 'regeneration'
-        ? Number((84.1 + Math.cos(tick * 0.4) * 2.9).toFixed(1))
-        : Number((30.8 + Math.sin(tick * 0.3) * 1.6).toFixed(1));
+    store.applyRawNode(
+      'cell_02',
+      {
+        temperature_c: sample.c2Temp,
+        phase: sample.phase,
+        sensor_status: 'valid',
+        ts: nowIso,
+        seq,
+      },
+      demoOpts,
+    );
 
-    store.applyRawNode('connection', {
-      online: true,
-      wifi_rssi_dbm: -56 - (tick % 5),
-      mqtt_connected: true,
-      uptime_s: 3600 + tick * 2,
-      fw_version: 't2-demo-1.0.0',
-    });
+    store.applyRawNode(
+      'pressure',
+      {
+        pressure_kpa: null,
+        measurement_type: 'gauge',
+        sensor_status: 'not_installed',
+        ts: nowIso,
+      },
+      demoOpts,
+    );
 
-    store.applyRawNode('environment', {
-      co2_ppm: injectInvalid ? null : co2,
-      temperature_c: envTemp,
-      humidity_rh: humidity,
-      co2_valid: !injectInvalid,
-      dht_valid: true,
-      ts: nowIso,
-      seq,
-    });
+    const remainingS =
+      sample.detail === 'idle' ? undefined : Math.max(0, sample.totalSec - sample.tickInPhase * 2);
 
-    store.applyRawNode('cell_01', {
-      temperature_c: c1Temp,
-      phase: step.c1,
-      sensor_status: 'valid',
-      ts: nowIso,
-      seq,
-    });
+    store.applyRawNode(
+      'system',
+      {
+        phase_summary: sample.phase,
+        phase_detail: sample.detail,
+        ...(remainingS !== undefined ? { phase_remaining_s: remainingS } : {}),
+        completed_cycles: sample.completedCycles,
+        absorb_min: 45,
+        ptc_enabled: true,
+        ptc_on: sample.detail === 'regen',
+        pump_on: sample.detail === 'harvest' && sample.tickInPhase < 2,
+        servo_open: sample.detail === 'absorb',
+      },
+      demoOpts,
+    );
 
-    store.applyRawNode('cell_02', {
-      temperature_c: injectInvalid ? null : c2Temp,
-      phase: step.c2,
-      sensor_status: injectInvalid ? 'invalid' : 'valid',
-      ts: nowIso,
-      seq,
-    });
+    store.applyRawNode(
+      'diagnostics',
+      {
+        errors: [],
+        last_error_ts: null,
+      },
+      demoOpts,
+    );
 
-    // Pressure belum dipasang pada prototipe T2 (jujur not_installed)
-    store.applyRawNode('pressure', {
-      pressure_kpa: null,
-      measurement_type: 'gauge',
-      sensor_status: 'not_installed',
-      ts: nowIso,
-    });
+    store.applyRawNode(
+      'ml',
+      {
+        model_name: 'aeris_iforest_t2',
+        model_version: '0.2.0-sim',
+        anomaly_score: Number((0.08 + Math.abs(Math.sin(tick * 0.25)) * 0.14).toFixed(3)),
+        prediction_label: 'normal',
+        confidence: 0.92,
+        data_quality: 'good',
+        ts: nowIso,
+      },
+      demoOpts,
+    );
 
-    store.applyRawNode('system', {
-      phase_summary: step.summary,
-    });
-
-    store.applyRawNode('diagnostics', {
-      errors: injectInvalid ? ['SIM_SENSOR_INVALID_CELL_02'] : [],
-      last_error_ts: injectInvalid ? nowIso : null,
-    });
-
-    store.applyRawNode('ml', {
-      model_name: 'aeris_iforest_t2',
-      model_version: '0.2.0-sim',
-      anomaly_score: Number((0.08 + Math.abs(Math.sin(tick * 0.25)) * 0.14).toFixed(3)),
-      prediction_label: injectInvalid ? 'sensor_glitch' : 'normal',
-      confidence: injectInvalid ? null : 0.92,
-      data_quality: injectInvalid ? 'degraded' : 'good',
-      ts: nowIso,
-    });
-
-    store.applyRawLastUpdate(nowIso);
+    store.applyRawLastUpdate(nowIso, demoOpts);
 
     seq += 1;
     tick += 1;
@@ -105,7 +255,12 @@ export function startDemoSimulator(intervalMs = 2000): () => void {
 
   emit();
   const id = window.setInterval(emit, intervalMs);
+  activeTimerId = id;
   return () => {
-    window.clearInterval(id);
+    if (activeTimerId === id) {
+      stopDemoSimulator();
+    } else {
+      window.clearInterval(id);
+    }
   };
 }

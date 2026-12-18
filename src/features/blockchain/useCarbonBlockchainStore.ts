@@ -528,6 +528,7 @@ export function useCarbonBlockchainRunner(): void {
   const uid = useAuthStore((s) => s.user?.uid ?? null);
   const deviceId = useLiveStore((s) => s.deviceId);
   const deviceIdConfirmed = useLiveStore((s) => s.deviceIdConfirmed);
+  const dataMode = useLiveStore((s) => s.dataMode);
   const mqttClientConnected = useLiveStore((s) => s.mqttClientConnected);
   const deviceOnline = useLiveStore((s) => s.deviceOnline);
   const lastUpdate = useLiveStore((s) => s.lastUpdate);
@@ -603,7 +604,7 @@ export function useCarbonBlockchainRunner(): void {
     nowMs: Date.now(),
   });
 
-  const isSynced = deviceIdConfirmed && mqttClientConnected && devStatus.online;
+  const isSynced = dataMode === 'live' && deviceIdConfirmed && mqttClientConnected && devStatus.online;
   const rawCo2 = env.data?.co2_ppm ?? null;
   const co2Ppm = rawCo2 !== null && Number.isFinite(rawCo2) && rawCo2 > 0 ? rawCo2 : null;
   const co2Valid = Boolean(env.data?.co2_valid && co2Ppm !== null && !env.invalid);
