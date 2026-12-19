@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, History } from 'lucide-react';
+import { AlertTriangle, BookOpen, ChevronDown, Cpu, History, Sliders, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { evaluateDeviceStatus, useNowMs } from '@/data/freshness';
 import { formatCo2Pp } from '@/data/co2Display';
@@ -96,6 +96,9 @@ export function HealthPage() {
     resetModel,
   } = useLinUcb(deviceIdConfirmed ? deviceId : null, { enableSideEffects: false });
 
+  const [showMlExplainer, setShowMlExplainer] = useState(false);
+  const [showMlTechDetails, setShowMlTechDetails] = useState(false);
+
   const devStatus = evaluateDeviceStatus({
     connectionOnline: deviceOnline,
     lastUpdateIso: lastUpdate,
@@ -189,17 +192,12 @@ export function HealthPage() {
         />
       </StaggerItem>
 
-      {/* Status Koneksi Dual-ESP (ESP 1 Gateway & ESP 2 Controller) */}
+      {/* Status Koneksi Dual-ESP (ESP 1 Connections & ESP 2 Hardware) */}
       {(() => {
         const connData = connection.data;
         const esp1Online =
           connData?.online === true && devStatus.online && devStatus.freshness === 'fresh';
-        const esp1Rssi =
-          connData && Number.isFinite(connData.wifi_rssi_dbm)
-            ? `${String(connData.wifi_rssi_dbm)} dBm`
-            : '—';
-        const esp1Fw =
-          connData?.fw_version && connData.fw_version !== '—' ? connData.fw_version : '—';
+        const wifiSsid = connData?.wifi_ssid?.trim() ? connData.wifi_ssid.trim() : '—';
 
         const diagErrors = diagnostics.data?.errors ?? [];
         const hasEsp2OfflineErr = diagErrors.includes('esp2_espnow_offline');
@@ -212,7 +210,7 @@ export function HealthPage() {
         return (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             <Panel
-              title="ESP 1 — Gateway"
+              title="ESP 1 - CONNECTIONS"
               rightSlot={
                 <StatusPill
                   status={esp1Online ? 'ok' : 'offline'}
@@ -220,21 +218,13 @@ export function HealthPage() {
                 />
               }
             >
-              <div className="flex flex-col gap-1.5 text-12">
-                <span className="text-on-surface-muted">WiFi / MQTT / Base (38-pin)</span>
-                <div className="flex flex-wrap items-center justify-between gap-2 tabular-nums">
-                  <span className="text-on-surface-muted">
-                    RSSI WiFi: <strong className="font-medium text-on-surface">{esp1Rssi}</strong>
-                  </span>
-                  <span className="text-on-surface-muted truncate">
-                    FW: <strong className="font-medium text-on-surface">{esp1Fw}</strong>
-                  </span>
-                </div>
+              <div className="text-12 text-on-surface-muted truncate">
+                WIFI SSID : <strong className="font-medium text-on-surface">{wifiSsid}</strong>
               </div>
             </Panel>
 
             <Panel
-              title="ESP 2 — Controller"
+              title="ESP 2 - HARDWARE"
               rightSlot={
                 <StatusPill
                   status={esp2State === 'online' ? 'ok' : 'offline'}
@@ -248,36 +238,32 @@ export function HealthPage() {
                 />
               }
             >
-              <div className="flex flex-col gap-1.5 text-12">
-                <span className="text-on-surface-muted">Sensor &amp; Aktuator (30-pin)</span>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-on-surface-muted">Link: ESP-NOW (via ESP 1)</span>
-                  <span
-                    className={`font-medium ${
-                      esp2State === 'online'
-                        ? 'text-success'
-                        : esp2State === 'unknown'
-                          ? 'text-on-surface-muted'
-                          : 'text-error'
-                    }`}
-                  >
-                    {esp2State === 'online'
-                      ? 'Aktif'
+              <div className="text-12">
+                <span
+                  className={`font-medium ${
+                    esp2State === 'online'
+                      ? 'text-success'
                       : esp2State === 'unknown'
-                        ? 'Menunggu ESP 1'
-                        : 'Tidak merespons >15 dtk'}
-                  </span>
-                </div>
+                        ? 'text-on-surface-muted'
+                        : 'text-error'
+                  }`}
+                >
+                  {esp2State === 'online'
+                    ? 'Terhubung dengan ESP 1'
+                    : esp2State === 'unknown'
+                      ? 'Menunggu ESP 1'
+                      : 'Tidak terhubung dengan ESP 1'}
+                </span>
               </div>
             </Panel>
           </div>
         );
       })()}
 
-      {/* Optimizer Siklus (LinUCB) */}
+      {/* Asisten Pengatur Siklus Otomatis (LinUCB) */}
       <StaggerItem index={1}>
         <Panel
-          title="Optimizer Siklus (LinUCB)"
+          title="Asisten Pengatur Siklus Otomatis"
           rightSlot={
             <div className="flex flex-wrap items-center gap-1.5">
               <StatusPill
@@ -288,53 +274,180 @@ export function HealthPage() {
                       ? 'warn'
                       : 'offline'
                 }
-                label={recommendation.maturityStage}
+                label={
+                  recommendation.maturityStage === 'Optimal'
+                    ? 'Siap Optimal'
+                    : recommendation.maturityStage === 'Kalibrasi'
+                      ? 'Mulai Pintar'
+                      : 'Sedang Belajar'
+                }
               />
               <StatusPill
                 status={devStatus.online && mqttClientConnected ? 'ok' : 'offline'}
-                label={devStatus.online && mqttClientConnected ? 'Auto-Learn Aktif' : 'Standby'}
+                label={devStatus.online && mqttClientConnected ? 'Aktif' : 'Standby'}
               />
             </div>
           }
         >
           <div className="flex flex-col gap-3.5">
-            {/* 1 baris keputusan aktif + 1 baris alasan singkat */}
+            {/* Pengantar ramah pemula */}
             <div className="flex flex-col gap-1">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 text-13 tabular-nums">
-                <span className="font-semibold text-on-surface">
-                  {recommendation.bestRecipe.name}
+              <span className="text-[11px] font-medium text-info">LinUCB Machine Learning</span>
+              <p className="text-12 text-on-surface-muted leading-relaxed">
+                Sistem ini mempelajari suhu, kelembapan, dan kadar CO₂ di sekitar alat agar durasi
+                &amp; pemanasan setiap siklus semakin efisien dari waktu ke waktu.
+              </p>
+            </div>
+
+            {/* Rekomendasi Aktif dalam bahasa jelas */}
+            <div className="rounded-xl border-0 bg-white/[0.03] p-3.5 flex flex-col gap-2.5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-13 font-semibold text-on-surface">
+                  Setelan Disarankan: {recommendation.bestRecipe.name}
                 </span>
-                <span className="text-12 text-on-surface-muted">
-                  Absorb {String(recommendation.bestRecipe.absorbMin)} mnt ·{' '}
-                  {recommendation.bestRecipe.ptcEnabled
-                    ? `Pemanas Aktif (${String(recommendation.bestRecipe.regenTempC)} °C)`
-                    : 'Tanpa Pemanas'}{' '}
-                  · Hemat {currentEnergySavingPct >= 0 ? '+' : ''}
-                  {currentEnergySavingPct.toFixed(1)}%
-                </span>
-              </div>
-              <p className="text-11 text-on-surface-muted">{recommendation.reasonText}</p>
-              {recommendation.topFactors.length > 0 ? (
-                <p className="text-11 text-info tabular-nums">
-                  Faktor utama: {recommendation.topFactors.join(' · ')}
-                </p>
-              ) : null}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-11 text-on-surface-muted tabular-nums">
-                <span>
-                  {(() => {
-                    const scaledDelta = co2DeltaPpmPerMin;
-                    return `Tren ΔCO₂: ${scaledDelta > 0 ? '+' : ''}${scaledDelta.toFixed(1)} ppm/mnt · ΔT: `;
-                  })()}{tempDeltaCPerMin > 0 ? '+' : ''}
-                  {tempDeltaCPerMin.toFixed(2)} °C/mnt
-                </span>
-                <span>Keseimbangan Efisiensi: {String(recommendation.efficiencyBalanceScore)}%</span>
-                {recommendation.scores[0] ? (
-                  <span>UCB: {recommendation.scores[0].ucbScore.toFixed(3)}</span>
-                ) : null}
                 {recommendation.safetyGuardActive && recommendation.safetyGuardLabel ? (
                   <StatusPill status="warn" label={recommendation.safetyGuardLabel} />
                 ) : null}
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-12 tabular-nums">
+                <div className="rounded-lg border-0 bg-black/25 px-3 py-2">
+                  <span className="block text-[11px] text-on-surface-muted">Durasi Serap</span>
+                  <span className="font-medium text-on-surface">
+                    {String(recommendation.bestRecipe.absorbMin)} menit
+                  </span>
+                </div>
+                <div className="rounded-lg border-0 bg-black/25 px-3 py-2">
+                  <span className="block text-[11px] text-on-surface-muted">Target Pemanasan</span>
+                  <span className="font-medium text-on-surface">
+                    {recommendation.bestRecipe.ptcEnabled
+                      ? `${String(recommendation.bestRecipe.regenTempC)} °C`
+                      : 'Tidak dipanaskan'}
+                  </span>
+                </div>
+                <div className="rounded-lg border-0 bg-black/25 px-3 py-2">
+                  <span className="block text-[11px] text-on-surface-muted">
+                    Status Pemanas (PTC)
+                  </span>
+                  <span className="font-medium text-on-surface">
+                    {recommendation.bestRecipe.ptcEnabled ? 'Aktif' : 'Nonaktif'}
+                  </span>
+                </div>
+              </div>
+
+              <p className="text-11 text-on-surface-muted">{recommendation.reasonText}</p>
+            </div>
+
+            {/* Panel Edukasi Singkat: Bagaimana sistem ini belajar? */}
+            <div className="rounded-xl border-0 bg-white/[0.02] overflow-hidden">
+              <button
+                type="button"
+                aria-expanded={showMlExplainer}
+                onClick={() => {
+                  setShowMlExplainer((v) => !v);
+                }}
+                className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left hover:bg-white/[0.03] transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400/40"
+              >
+                <div className="flex items-center gap-2">
+                  <BookOpen className="h-3.5 w-3.5 text-info shrink-0" aria-hidden="true" />
+                  <span className="text-12 font-medium text-on-surface">
+                    Bagaimana sistem ini belajar?
+                  </span>
+                </div>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-on-surface-muted transition-transform duration-200 ${
+                    showMlExplainer ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {showMlExplainer ? (
+                <div className="border-t border-white/[0.06] px-3.5 py-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-11">
+                  <div className="rounded-lg border-0 bg-black/25 p-2.5 flex items-start gap-2">
+                    <Cpu className="h-4 w-4 text-blue-300 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <span className="block font-medium text-on-surface">1. Baca Kondisi</span>
+                      <span className="text-on-surface-muted">
+                        Melihat suhu, kelembapan &amp; CO₂ ruangan.
+                      </span>
+                    </div>
+                  </div>
+                  <div className="rounded-lg border-0 bg-black/25 p-2.5 flex items-start gap-2">
+                    <Sliders
+                      className="h-4 w-4 text-emerald-300 shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <span className="block font-medium text-on-surface">
+                        2. Pilih Setelan Terbaik
+                      </span>
+                      <span className="text-on-surface-muted">
+                        Menentukan durasi serap &amp; suhu pemanas yang paling pas.
+                      </span>
+                    </div>
+                  </div>
+                  <div className="rounded-lg border-0 bg-black/25 p-2.5 flex items-start gap-2">
+                    <Sparkles
+                      className="h-4 w-4 text-amber-300 shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <span className="block font-medium text-on-surface">
+                        3. Evaluasi &amp; Semakin Pintar
+                      </span>
+                      <span className="text-on-surface-muted">
+                        Setelah 1 siklus selesai, hasilnya dinilai agar siklus berikutnya lebih hemat
+                        &amp; maksimal.
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Detail Teknis (ML) */}
+            <div>
+              <button
+                type="button"
+                aria-expanded={showMlTechDetails}
+                onClick={() => {
+                  setShowMlTechDetails((v) => !v);
+                }}
+                className="text-11 font-medium text-info hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400/40 rounded"
+              >
+                {showMlTechDetails ? 'Sembunyikan Detail Teknis (ML)' : 'Lihat Detail Teknis (ML)'}
+              </button>
+
+              {showMlTechDetails ? (
+                <div className="mt-2 rounded-xl border-0 bg-black/25 p-3 flex flex-col gap-1.5 text-11 text-on-surface-muted tabular-nums">
+                  {recommendation.topFactors.length > 0 ? (
+                    <p className="text-info">
+                      Faktor utama: {recommendation.topFactors.join(' · ')}
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span>
+                      Tren ΔCO₂: {co2DeltaPpmPerMin > 0 ? '+' : ''}
+                      {co2DeltaPpmPerMin.toFixed(1)} ppm/mnt
+                    </span>
+                    <span>
+                      ΔT: {tempDeltaCPerMin > 0 ? '+' : ''}
+                      {tempDeltaCPerMin.toFixed(2)} °C/mnt
+                    </span>
+                    <span>
+                      Keseimbangan Efisiensi: {String(recommendation.efficiencyBalanceScore)}%
+                    </span>
+                    <span>
+                      Hemat Energi: {currentEnergySavingPct >= 0 ? '+' : ''}
+                      {currentEnergySavingPct.toFixed(1)}%
+                    </span>
+                    {recommendation.scores[0] ? (
+                      <span>UCB Score: {recommendation.scores[0].ucbScore.toFixed(3)}</span>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
             </div>
 
             {/* 4 tombol kontrol kompak */}

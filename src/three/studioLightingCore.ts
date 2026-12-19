@@ -9,8 +9,8 @@ export interface StudioLightingOptions {
 
 export const DEFAULT_STUDIO_LIGHTING: StudioLightingOptions = {
   exposure: 1.2,
-  envMapIntensity: 1.35,
-  keyLightIntensity: 2.1,
+  envMapIntensity: 1.4,
+  keyLightIntensity: 2.4,
 };
 
 export interface StudioLightingRig {
@@ -65,23 +65,23 @@ export function createStudioLighting(
 
   scene.environment = envTarget.texture;
 
-  // Ambient light: mencegah bagian dalam/bawah menjadi hitam pekat saat mode Urai
-  const ambientLight = new THREE.AmbientLight(0xf0f4ff, 0.45);
+  // Ambient light: mencegah bagian dalam/bawah menjadi hitam pekat
+  const ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
 
-  // Key light: netral dari depan-atas
-  const keyLight = new THREE.DirectionalLight(0xffffff, options.keyLightIntensity);
-  keyLight.position.set(2.2, 4.0, 3.0);
+  // Key light: putih hangat lembut dari depan-atas (-Z / sisi AERIS_curved)
+  const keyLight = new THREE.DirectionalLight(0xfffcf5, options.keyLightIntensity);
+  keyLight.position.set(1.8, 3.6, -3.5);
 
-  // Fill light: menerangi sisi berlawanan dan komponen interior saat terurai
-  const fillLight = new THREE.DirectionalLight(0xeef0ff, 0.85);
-  fillLight.position.set(-3.2, 0.8, 2.2);
+  // Fill light: putih kebiruan lembut dari depan-kiri (-Z)
+  const fillLight = new THREE.DirectionalLight(0xeef4ff, 1.3);
+  fillLight.position.set(-2.8, 1.0, -2.2);
 
-  // Rim light: aksen halus dari belakang
-  const rimLight = new THREE.DirectionalLight(0xa9abff, 0.75);
-  rimLight.position.set(-1.5, 2.4, -3.5);
+  // Rim light: biru muda dari belakang (+Z) untuk edge highlight bodi NAVY & kipas
+  const rimLight = new THREE.DirectionalLight(0x93c5fd, 1.6);
+  rimLight.position.set(1.2, 2.4, 3.5);
 
-  // Hemisphere fill: atas-bawah agar sisi bawah komponen yang terurai tetap terang
-  const hemiLight = new THREE.HemisphereLight(0xeef2ff, 0x2a3040, 0.6);
+  // Hemisphere fill: atas-bawah agar bodi NAVY gelap tidak pernah hitam pekat
+  const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x1e293b, 1.2);
 
   scene.add(ambientLight, keyLight, fillLight, rimLight, hemiLight);
 

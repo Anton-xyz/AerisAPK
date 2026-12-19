@@ -40,10 +40,12 @@ export interface ViewportShellProps {
   demoMode: boolean;
   freshness: FreshnessState;
   ageLabel?: string;
-  exploded: boolean;
-  onToggleExplode: () => void;
+  exploded?: boolean;
+  onToggleExplode?: () => void;
   onResetCamera: () => void;
   overlayBottomLeft?: ReactNode;
+  toolbarExtra?: ReactNode;
+  showFps?: boolean;
   heightClassName?: string;
   children: (ctx: {
     isVisible: boolean;
@@ -56,10 +58,12 @@ export function ViewportShell({
   demoMode,
   freshness,
   ageLabel,
-  exploded,
+  exploded = false,
   onToggleExplode,
   onResetCamera,
   overlayBottomLeft,
+  toolbarExtra,
+  showFps = false,
   heightClassName = 'h-[420px] md:h-[520px]',
   children,
 }: ViewportShellProps) {
@@ -125,12 +129,14 @@ export function ViewportShell({
           demoMode ? 'top-10' : 'top-3'
         }`}
       >
-        <span
-          ref={fpsRef}
-          className="rounded-[6px] border border-[#1E202B] bg-[#111318]/85 px-2 py-0.5 text-10 font-medium tabular-nums text-nav-active-label"
-        >
-          60 FPS
-        </span>
+        {showFps ? (
+          <span
+            ref={fpsRef}
+            className="rounded-[6px] border border-[#1E202B] bg-[#111318]/85 px-2 py-0.5 text-10 font-medium tabular-nums text-nav-active-label"
+          >
+            60 FPS
+          </span>
+        ) : null}
         {freshness === 'stale' ? (
           <StatusPill status="warn" label={`Data stale · ${ageLabel ?? '—'}`} />
         ) : freshness === 'offline' ? (
@@ -150,18 +156,21 @@ export function ViewportShell({
 
       {/* Bottom-right compact toolbar */}
       <div className="absolute bottom-3 right-3 z-10 flex flex-wrap items-center justify-end gap-1.5">
-        <button
-          type="button"
-          onClick={onToggleExplode}
-          className={`inline-flex min-h-[40px] items-center gap-1 rounded-sm border px-2.5 py-1 text-11 font-medium transition-[transform,colors,border-color] duration-150 ease-out active:scale-[0.97] ${
-            exploded
-              ? 'border-violet-500 bg-ink-800 text-text-hi'
-              : 'border-line bg-ink-900/90 text-text-mid hover:text-text-hi hover:border-[#3A3F54]'
-          }`}
-        >
-          <Layers className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
-          <span>{exploded ? 'Satukan' : 'Urai'}</span>
-        </button>
+        {toolbarExtra}
+        {onToggleExplode ? (
+          <button
+            type="button"
+            onClick={onToggleExplode}
+            className={`inline-flex min-h-[40px] items-center gap-1 rounded-sm border px-2.5 py-1 text-11 font-medium transition-[transform,colors,border-color] duration-150 ease-out active:scale-[0.97] ${
+              exploded
+                ? 'border-violet-500 bg-ink-800 text-text-hi'
+                : 'border-line bg-ink-900/90 text-text-mid hover:text-text-hi hover:border-[#3A3F54]'
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+            <span>{exploded ? 'Satukan' : 'Urai'}</span>
+          </button>
+        ) : null}
 
         <button
           type="button"

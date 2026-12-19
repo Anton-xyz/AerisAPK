@@ -200,6 +200,50 @@ export function OverviewPage() {
   return (
     <div className="flex flex-col gap-3.5">
       <DataModeBanner />
+
+      <section className="aeris-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
+        <div className="flex items-start gap-3 min-w-0">
+          <span className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] bg-bg border border-outline-nav text-info shrink-0">
+            <BookOpen className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+          </span>
+          <div className="flex flex-col gap-1 min-w-0">
+            <h2 className="text-15 font-semibold text-on-surface">Manual Book AERIS</h2>
+            <p className="text-12 text-on-surface-muted leading-relaxed">
+              Panduan pengoperasian unit, arti lampu indikator, prosedur keselamatan, dan pemeliharaan AERIS T2 dalam format pembaca interaktif.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setManualBookOpen(true);
+            }}
+            className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-[8px] bg-info hover:opacity-90 px-4 py-2 text-12 font-semibold text-[#06101F] transition-[opacity,transform] duration-150 active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
+          >
+            <BookOpen className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+            <span>Baca Panduan</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={downloadingManual}
+            onClick={() => {
+              if (downloadingManual) return;
+              setDownloadingManual(true);
+              void downloadManualBookPdf().finally(() => {
+                setDownloadingManual(false);
+              });
+            }}
+            className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-[8px] border border-outline-nav bg-bg hover:border-borderHi px-4 py-2 text-12 font-medium text-on-surface transition-[border-color,transform] duration-150 active:scale-[0.98] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
+          >
+            <Download className="h-4 w-4 text-info shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <span>{downloadingManual ? 'Menyiapkan...' : 'Unduh PDF'}</span>
+          </button>
+        </div>
+      </section>
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 lg:gap-4 items-stretch">
       <div className="lg:col-span-7 flex flex-col gap-3.5 min-w-0">
         <StaggerItem index={0}>
@@ -363,49 +407,6 @@ export function OverviewPage() {
           </ul>
         </section>
       ) : null}
-
-      <section className="aeris-card lg:col-span-12 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
-        <div className="flex items-start gap-3 min-w-0">
-          <span className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] bg-bg border border-outline-nav text-info shrink-0">
-            <BookOpen className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
-          </span>
-          <div className="flex flex-col gap-1 min-w-0">
-            <h2 className="text-15 font-semibold text-on-surface">Manual Book AERIS</h2>
-            <p className="text-12 text-on-surface-muted leading-relaxed">
-              Panduan pengoperasian unit, arti lampu indikator, prosedur keselamatan, dan pemeliharaan AERIS T2 dalam format pembaca interaktif.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              setManualBookOpen(true);
-            }}
-            className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-[8px] bg-info hover:opacity-90 px-4 py-2 text-12 font-semibold text-[#06101F] transition-[opacity,transform] duration-150 active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
-          >
-            <BookOpen className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden="true" />
-            <span>Baca Panduan</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={downloadingManual}
-            onClick={() => {
-              if (downloadingManual) return;
-              setDownloadingManual(true);
-              void downloadManualBookPdf().finally(() => {
-                setDownloadingManual(false);
-              });
-            }}
-            className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-[8px] border border-outline-nav bg-bg hover:border-borderHi px-4 py-2 text-12 font-medium text-on-surface transition-[border-color,transform] duration-150 active:scale-[0.98] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-nav-active-dot focus-visible:outline-offset-2"
-          >
-            <Download className="h-4 w-4 text-info shrink-0" strokeWidth={1.75} aria-hidden="true" />
-            <span>{downloadingManual ? 'Menyiapkan...' : 'Unduh PDF'}</span>
-          </button>
-        </div>
-      </section>
 
       {manualBookOpen && typeof document !== 'undefined'
         ? createPortal(
